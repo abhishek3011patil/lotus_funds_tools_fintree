@@ -72,9 +72,9 @@ const MorningReport: React.FC = () => {
         }
 
         /* COLORS */
-        .positive { color: #00C853; font-weight: 600; }
-        .negative { color: #D50000; font-weight: 600; }
-        .neutral  { color: #757575; font-weight: 600; }
+        #reportPreview td.positive { color: #00C853 !important; font-weight: 600; }
+        #reportPreview td.negative { color: #D50000 !important; font-weight: 600; }
+        #reportPreview td.neutral  { color: #757575 !important; font-weight: 600; }
 
         /* GRIDS */
         .index-card-grid {

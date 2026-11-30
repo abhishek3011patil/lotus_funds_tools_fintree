@@ -44,9 +44,9 @@ const Logotheme: React.FC = () => {
       table { width: 100% !important; border-collapse: collapse !important; margin: 15px 0 !important; }
       table td, table th { background-color: #ffffff !important; color: #333333 !important; border: 1px solid #eeeeee !important; padding: 10px 8px !important; }
       table thead tr:first-child th, table thead tr:first-child td { background-color: ${themeHex} !important; color: #ffffff !important; font-weight: 700 !important; text-transform: uppercase !important; }
-      .trend-pos { color: #00C853 !important; font-weight: bold !important; }
-      .trend-neg { color: #D50000 !important; font-weight: bold !important; }
-      .trend-neu { color: #757575 !important; font-weight: bold !important; }
+      table td.trend-pos { color: #00C853 !important; font-weight: bold !important; }
+      table td.trend-neg { color: #D50000 !important; font-weight: bold !important; }
+      table td.trend-neu { color: #757575 !important; font-weight: bold !important; }
       h3 { border-left: 5px solid ${themeHex} !important; padding-left: 10px !important; }
     `;
     doc.head.appendChild(styleTag);
@@ -58,9 +58,10 @@ const Logotheme: React.FC = () => {
       const txt = (cell.textContent || '').trim().toLowerCase();
       const parentRow = cell.parentElement as HTMLTableRowElement | null;
       if (parentRow && parentRow.rowIndex !== 0) {
-        if (txt === 'positive') cell.className = 'trend-pos';
-        else if (txt === 'negative') cell.className = 'trend-neg';
-        else if (txt === 'neutral') cell.className = 'trend-neu';
+        cell.classList.remove('trend-pos', 'trend-neg', 'trend-neu');
+        if (txt === 'positive') cell.classList.add('trend-pos');
+        else if (txt === 'negative') cell.classList.add('trend-neg');
+        else if (txt === 'neutral') cell.classList.add('trend-neu');
       }
     });
   };

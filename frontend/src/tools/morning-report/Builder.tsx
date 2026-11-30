@@ -99,7 +99,7 @@ const Builder: React.FC = () => {
           th { background: #aa0365; color: #fff; font-weight: 600; }
           .positive { color: #00C853 !important; font-weight: 600; }
           .negative { color: #D50000 !important; font-weight: 600; }
-          .neutral { color: #0505d6 !important; font-weight: 600; }
+          .neutral { color: #757575 !important; font-weight: 600; }
           .highlight { background: #f3f3f3 !important; padding: 10px; border-radius: 6px; margin-bottom: 20px; }
           .highlight ul { margin: 0; padding-left: 1.2em; list-style-type: disc; }
           .highlight li::marker { color: #000 !important; }

@@ -39,14 +39,9 @@ useEffect(() => {
       // Remove all possible classes first
       el.classList.remove("positive", "negative", "neutral");
       
-      // Apply the correct class based on text content
-      if (txt.includes("neutral")) {
-        el.classList.add("neutral");
-      } else if (txt.includes("positive")) {
-        el.classList.add("positive");
-      } else if (txt.includes("negative")) {
-        el.classList.add("negative");
-      }
+      // Match the sentiment regardless of capitalization.
+      const sentiment = txt.match(/\b(negative|neutral|positive)\b/)?.[1];
+      if (sentiment) el.classList.add(sentiment);
     }
 
     // Initial scan to color existing data
@@ -55,11 +50,10 @@ useEffect(() => {
 
     // Live updates listener
     const handleInput = (e: Event) => {
-      const target = e.target as HTMLElement;
-      // Check if the element being typed in is a Trend/Bias cell
-      if (target && target.getAttribute('contenteditable') === 'true') {
-        updateTrendClass(target);
-      }
+      const target = e.target instanceof Element
+        ? e.target.closest<HTMLElement>('td[contenteditable="true"]')
+        : null;
+      if (target) updateTrendClass(target);
     };
 
     report.addEventListener("input", handleInput);
