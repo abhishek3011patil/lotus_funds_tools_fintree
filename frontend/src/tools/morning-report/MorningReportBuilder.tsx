@@ -1,5 +1,6 @@
 import React, { useEffect, useRef } from 'react';
 import { useNavigate } from 'react-router-dom';
+import { colorSentimentCells, sentimentColors, updateSentimentCell } from './sentiment';
 
 const MorningReportBuilder: React.FC = () => {
   const navigate = useNavigate();
@@ -10,50 +11,15 @@ useEffect(() => {
     const report = reportRef.current;
     if (!report) return;
 
-    function normalize(txt: string | null) {
-      return (txt || "").trim().toLowerCase();
-    }
-
-    function isTrendOrBiasCell(cell: HTMLElement) {
-      const row = cell.closest("tr");
-      if (!row) return false;
-      const table = row.closest("table");
-      if (!table) return false;
-
-      const headerRow = Array.from(table.querySelectorAll("tr")).find(r => r.querySelectorAll("th").length > 0);
-      if (!headerRow) return false;
-
-      const headers = Array.from(headerRow.querySelectorAll("th")).map(h => normalize(h.textContent));
-      const idx = Array.from(row.querySelectorAll("td,th")).indexOf(cell);
-      
-      // Matches both TREND and BIAS columns
-      const targetIdx = headers.findIndex(h => h === "trend" || h === "bias");
-      return targetIdx !== -1 && idx === targetIdx;
-    }
-
-    function updateTrendClass(el: HTMLElement) {
-      if (!el || !isTrendOrBiasCell(el)) return;
-      
-      const txt = normalize(el.textContent);
-      
-      // Remove all possible classes first
-      el.classList.remove("positive", "negative", "neutral");
-      
-      // Match the sentiment regardless of capitalization.
-      const sentiment = txt.match(/\b(negative|neutral|positive)\b/)?.[1];
-      if (sentiment) el.classList.add(sentiment);
-    }
-
     // Initial scan to color existing data
-    const editableItems = report.querySelectorAll<HTMLElement>("[contenteditable='true']");
-    editableItems.forEach(updateTrendClass);
+    colorSentimentCells(report);
 
     // Live updates listener
     const handleInput = (e: Event) => {
       const target = e.target instanceof Element
-        ? e.target.closest<HTMLElement>('td[contenteditable="true"]')
+        ? e.target.closest<HTMLTableCellElement>('td[contenteditable="true"]')
         : null;
-      if (target) updateTrendClass(target);
+      if (target) updateSentimentCell(target);
     };
 
     report.addEventListener("input", handleInput);
@@ -300,9 +266,9 @@ const customStyles = `
   li::marker { color: black; }
   th, td { padding: 10px; text-align: left; border: 1px solid #ddd; font-size: 0.95rem; }
   th { background: #aa0365; color: #fff; font-weight: 600; }
-  .positive { color: #00C853 !important; font-weight: 600; }
-  .negative { color: #D50000 !important; font-weight: 600; }
-  .neutral { color: #666 !important; font-weight: 600; }
+  td.positive { color: ${sentimentColors.positive} !important; font-weight: 600; }
+  td.negative { color: ${sentimentColors.negative} !important; font-weight: 600; }
+  td.neutral { color: ${sentimentColors.neutral} !important; font-weight: 600; }
   .highlight { background: #fafafa; color: black; padding: 15px; border-radius: 6px; border: 1px solid #ddd; }
   .small-note { font-size: 0.85rem; color: #666; margin-top: 10px; }
 `;

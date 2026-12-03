@@ -1,9 +1,11 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
+import { colorSentimentCells, sentimentColors } from './sentiment';
 
 const MorningReport: React.FC = () => {
   const navigate = useNavigate();
   const [reportHTML, setReportHTML] = useState<string>('');
+  const previewRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
     // Logic preserved: Fetch from localStorage
@@ -12,6 +14,10 @@ const MorningReport: React.FC = () => {
       setReportHTML(savedReport);
     }
   }, []);
+
+  useEffect(() => {
+    if (previewRef.current) colorSentimentCells(previewRef.current);
+  }, [reportHTML]);
 
   const handleContinue = () => {
     // This assumes your next route is '/logo-theme'
@@ -72,9 +78,9 @@ const MorningReport: React.FC = () => {
         }
 
         /* COLORS */
-        #reportPreview td.positive { color: #00C853 !important; font-weight: 600; }
-        #reportPreview td.negative { color: #D50000 !important; font-weight: 600; }
-        #reportPreview td.neutral  { color: #757575 !important; font-weight: 600; }
+        #reportPreview td.positive { color: ${sentimentColors.positive} !important; font-weight: 600; }
+        #reportPreview td.negative { color: ${sentimentColors.negative} !important; font-weight: 600; }
+        #reportPreview td.neutral  { color: ${sentimentColors.neutral} !important; font-weight: 600; }
 
         /* GRIDS */
         .index-card-grid {
@@ -238,7 +244,7 @@ const MorningReport: React.FC = () => {
 
       <div className="report-body-container">
         {reportHTML ? (
-          <div 
+          <div ref={previewRef}
             id="reportPreview" 
             dangerouslySetInnerHTML={{ __html: reportHTML }} 
           />

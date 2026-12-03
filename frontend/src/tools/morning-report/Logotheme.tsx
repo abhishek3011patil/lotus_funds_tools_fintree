@@ -7,6 +7,7 @@ import JSZip from 'jszip';
 import { saveAs } from 'file-saver';
 import * as htmlToImage from 'html-to-image';
 import { jsPDF } from 'jspdf';
+import { colorSentimentCells, sentimentColors } from './sentiment';
 
 declare global {
   interface Window {
@@ -58,26 +59,12 @@ const Logotheme: React.FC = () => {
       table { width: 100% !important; border-collapse: collapse !important; margin: 15px 0 !important; }
       table td, table th { background-color: #ffffff !important; color: #333333 !important; border: 1px solid #eeeeee !important; padding: 10px 8px !important; }
       table thead tr:first-child th, table thead tr:first-child td { background-color: ${themeHex} !important; color: ${foreground} !important; font-weight: 700 !important; text-transform: uppercase !important; }
-      table td.trend-pos { color: #00C853 !important; font-weight: bold !important; }
-      table td.trend-neg { color: #D50000 !important; font-weight: bold !important; }
-      table td.trend-neu { color: #757575 !important; font-weight: bold !important; }
+      table td.positive { color: ${sentimentColors.positive} !important; font-weight: bold !important; }
+      table td.negative { color: ${sentimentColors.negative} !important; font-weight: bold !important; }
+      table td.neutral { color: ${sentimentColors.neutral} !important; font-weight: bold !important; }
       h3 { border-left: 5px solid ${themeHex} !important; padding-left: 10px !important; }
     `;
     doc.head.appendChild(styleTag);
-  };
-
-  const applyReportTrendColors = (doc: Document) => {
-    const cells = Array.from(doc.querySelectorAll('td'));
-    cells.forEach(cell => {
-      const txt = (cell.textContent || '').trim().toLowerCase();
-      const parentRow = cell.parentElement as HTMLTableRowElement | null;
-      if (parentRow && parentRow.rowIndex !== 0) {
-        cell.classList.remove('trend-pos', 'trend-neg', 'trend-neu');
-        if (txt === 'positive') cell.classList.add('trend-pos');
-        else if (txt === 'negative') cell.classList.add('trend-neg');
-        else if (txt === 'neutral') cell.classList.add('trend-neu');
-      }
-    });
   };
 
   const applyThemeAndBrand = ({ html, logoDataURL, themeHex, footerText }: any) => {
@@ -92,7 +79,7 @@ const Logotheme: React.FC = () => {
       headerImg.style.display = "block";
       headerImg.style.margin = "0 auto";
     }
-    applyReportTrendColors(doc);
+    colorSentimentCells(doc);
     const oldFooter = doc.querySelector("footer");
     if (oldFooter) oldFooter.remove();
     
@@ -287,7 +274,12 @@ const generateZip = async () => {
           </div>
           <div style={cardStyle}>
             <h3>2) Preview</h3>
-            <p>{previewLogo ? `Previewing ${previewLogo.label}` : 'Choose a saved company or upload a logo to preview the report.'}</p>
+            {previewLogo ? <div style={{ display: 'flex', alignItems: 'center', gap: '14px', marginBottom: '12px' }}>
+              <div style={{ width: '180px', height: '84px', display: 'grid', placeItems: 'center', border: '1px solid #dfe6eb', borderRadius: '8px', background: '#fff' }}>
+                <img src={previewLogo.dataURL} alt={`Logo preview for ${previewLogo.label}`} style={{ maxWidth: '100%', maxHeight: '100%', objectFit: 'contain' }} />
+              </div>
+              <strong>Previewing {previewLogo.label}</strong>
+            </div> : <p>Click any saved logo box or upload a logo to preview its report.</p>}
             <div style={previewWrapStyle}><iframe title="Morning report preview" srcDoc={previewHtml} style={{ width: '100%', height: '100%', border: 0 }} /></div>
           </div>
         </div>

@@ -11,6 +11,7 @@
 .company-library__row { display: grid; grid-template-columns: 20px 52px minmax(0, 1fr) 22px 34px; align-items: center; gap: 10px; }
 .company-library__row input[type=checkbox] { width: 17px; height: 17px; accent-color: #0758b5; }
 .company-library__logo { height: 48px; border: 1px solid #edf1f3; background: #fff; border-radius: 6px; padding: 4px; cursor: pointer; }
+.company-library__logo[aria-pressed="true"] { outline: 2px solid #0758b5; outline-offset: 2px; }
 .company-library__logo img { width: 100%; height: 100%; object-fit: contain; }
 .company-library__identity { display: grid; min-width: 0; gap: 2px; }
 .company-library__identity strong, .company-library__identity span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

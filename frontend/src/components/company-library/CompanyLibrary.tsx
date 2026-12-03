@@ -130,7 +130,7 @@ export default function CompanyLibrary({ onChange, onMessage, disabled = false }
       {companies.length === 0 ? <p className="company-library__empty">Add your first company logo to begin.</p> : companies.map(company => <div className="company-library__item" key={company.id}>
         <div className="company-library__row">
           <input type="checkbox" aria-label={`Include ${company.name}`} checked={selectedIds.includes(company.id)} disabled={disabled || working} onChange={event => setSelectedIds(current => event.target.checked ? [...current, company.id] : current.filter(id => id !== company.id))} />
-          <button type="button" className="company-library__logo" title={`Preview ${company.name}`} onClick={() => setPreviewId(company.id)}><img src={company.logoDataUrl} alt="" /></button>
+          <button type="button" className="company-library__logo" title={`Preview ${company.name}`} aria-pressed={previewId === company.id} onClick={() => setPreviewId(company.id)}><img src={company.logoDataUrl} alt="" /></button>
           <div className="company-library__identity"><strong>{company.name}</strong><span>{company.recipientEmail || "No client email saved"}</span></div>
           <span className="company-library__color" style={{ backgroundColor: company.color }} title={`Brand color ${company.color}`} />
           <button type="button" className="company-library__settings-button" aria-label={`Settings for ${company.name}`} aria-expanded={settingsId === company.id} onClick={() => openSettings(company)} disabled={disabled || working}><SettingsOutlinedIcon fontSize="small" /></button>
