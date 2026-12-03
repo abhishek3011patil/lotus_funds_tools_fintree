@@ -1,4 +1,5 @@
 import { forwardRef } from "react";
+import { reportAccent, reportInk, reportText } from "../../utils/reportPalette";
 import type { CompanyBrand } from "../../services/companyBrands.service";
 import type { DashboardSection, MarketDashboardData } from "./data";
 
@@ -22,8 +23,9 @@ function SectionTable({ section, className = "" }: { section: DashboardSection; 
   </section>;
 }
 
-const MarketDashboardSheet = forwardRef<HTMLDivElement, Props>(({ data, company }, ref) => (
-  <div ref={ref} className="md-sheet" style={{ "--brand": company.color } as React.CSSProperties}>
+const MarketDashboardSheet = forwardRef<HTMLDivElement, Props>(({ data, company }, ref) => {
+  const accent = reportAccent(company.color);
+  return <div ref={ref} className="md-sheet" style={{ "--brand": accent, "--brand-text": reportText(accent), "--brand-ink": reportInk(accent) } as React.CSSProperties}>
     <header className="md-sheet__topbar">
       <div className="md-sheet__logo"><img src={company.logoDataUrl} alt="" /></div>
       <h1>Daily Market Dashboard</h1>
@@ -62,8 +64,8 @@ const MarketDashboardSheet = forwardRef<HTMLDivElement, Props>(({ data, company 
       {data.disclosureUrl && <div>Read Full Disclaimer / Disclosure at: {data.disclosureUrl}</div>}
     </footer>
     <div className="md-sheet__bottom-band" />
-  </div>
-));
+  </div>;
+});
 
 MarketDashboardSheet.displayName = "MarketDashboardSheet";
 export default MarketDashboardSheet;

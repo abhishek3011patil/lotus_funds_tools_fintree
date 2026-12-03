@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { reportAccent, reportText } from "./reportPalette";
+import { reportAccent, reportInk, reportText } from "./reportPalette";
 
 const luminance = (hex: string) => {
   const [red, green, blue] = [1, 3, 5].map(offset => {
@@ -23,6 +23,14 @@ describe("report palette", () => {
       const foreground = luminance(reportText(reportAccent(color)));
       const contrast = (Math.max(background, foreground) + 0.05) / (Math.min(background, foreground) + 0.05);
       expect(contrast).toBeGreaterThanOrEqual(4.5);
+    }
+  });
+
+  it("keeps brand-colored titles readable on white", () => {
+    for (const color of ["#050505", "#aa0365", "#1199a4", "#ffe680", "#ffffff"]) {
+      const ink = reportInk(color);
+      expect(ink).toMatch(/^#[\da-f]{6}$/);
+      expect(1.05 / (luminance(ink) + 0.05)).toBeGreaterThanOrEqual(4.5);
     }
   });
 });

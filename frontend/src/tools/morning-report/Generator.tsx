@@ -1,4 +1,5 @@
 import PasteableFileInput from "../../components/common/PasteableFileInput";
+import { reportAccent, reportText } from "../../utils/reportPalette";
 import React, { useState, useEffect, useRef } from 'react';
 import { useNavigate } from 'react-router-dom';
 
@@ -16,7 +17,7 @@ const Generator: React.FC = () => {
 
   // --- State Management ---
   const [logosData, setLogosData] = useState<string[]>([]);
-  const [headerColor, setHeaderColor] = useState<string>('rgb(170,3,101)');
+  const [headerColor, setHeaderColor] = useState<string>('#aa0365');
   
   const [morningHeader, setMorningHeader] = useState("Morning Action @ 7 AM – Friday, August 8th 2025");
   const [mainImg, setMainImg] = useState("https://iili.io/FsGbN9t.jpg");
@@ -69,7 +70,8 @@ const Generator: React.FC = () => {
         try {
           const colorThief = new window.ColorThief();
           const color = colorThief.getColor(img);
-          setHeaderColor(`rgb(${color[0]}, ${color[1]}, ${color[2]})`);
+          const logoColor = `#${color.map((channel: number) => Math.round(channel).toString(16).padStart(2, '0')).join('')}`;
+          setHeaderColor(reportAccent(logoColor));
         } catch (err) {
           console.warn("ColorThief failed", err);
         }
@@ -79,6 +81,8 @@ const Generator: React.FC = () => {
 
   // --- Logic: Build Gmail-Safe HTML ---
   const buildEmailHTML = () => {
+    const accent = reportAccent(headerColor);
+    const headerText = reportText(accent);
     const technicals = technicalImgs.split(',').map(s => s.trim()).filter(Boolean);
     const firstLogo = logosData[0] || '';
     const chosenMain = mainImg.trim() || firstLogo || technicals[0] || trendsImg || '';
@@ -93,31 +97,31 @@ const Generator: React.FC = () => {
     return `
       <table width="600" style="max-width:600px;background:#ffffff;margin:auto;font-family:Arial, sans-serif;border:1px solid #eee;border-radius:8px;overflow:hidden;">
         ${logosHtml}
-        <tr><td style="background:${headerColor};color:#fff;padding:15px;text-align:center;font-weight:700;font-size:18px;">${escapeHtml(morningHeader)}</td></tr>
+        <tr><td style="background:${accent};color:${headerText};padding:15px;text-align:center;font-weight:700;font-size:18px;">${escapeHtml(morningHeader)}</td></tr>
         <tr><td style="padding:12px"><img src="${chosenMain}" style="width:100%;display:block"></td></tr>
         <tr><td style="padding:12px">${formatTextForEmail(lead)}</td></tr>
-        <tr><td style="background:${headerColor};color:#fff;padding:10px;text-align:center;font-weight:700">7:00 AM GLOBAL UPDATE</td></tr>
+        <tr><td style="background:${accent};color:${headerText};padding:10px;text-align:center;font-weight:700">7:00 AM GLOBAL UPDATE</td></tr>
         <tr><td style="padding:12px;text-align:center"><img src="${chosenGlobal}" style="width:100%;display:block"></td></tr>
         <tr><td style="padding:12px">${formatTextForEmail(globalText)}</td></tr>
-        <tr><td style="background:${headerColor};color:#fff;padding:10px;text-align:center;font-weight:700">MARKET TRENDS</td></tr>
+        <tr><td style="background:${accent};color:${headerText};padding:10px;text-align:center;font-weight:700">MARKET TRENDS</td></tr>
         <tr><td style="padding:12px"><img src="${trendsImg}" style="width:100%;display:block"></td></tr>
-        <tr><td style="background:${headerColor};color:#fff;padding:10px;text-align:center;font-weight:700">TECHNICALS</td></tr>
+        <tr><td style="background:${accent};color:${headerText};padding:10px;text-align:center;font-weight:700">TECHNICALS</td></tr>
         ${techHtml || '<tr><td style="padding:12px">No technical charts provided.</td></tr>'}
-        <tr><td style="background:${headerColor};color:#fff;padding:10px;text-align:center;font-weight:700">WALL STREET</td></tr>
+        <tr><td style="background:${accent};color:${headerText};padding:10px;text-align:center;font-weight:700">WALL STREET</td></tr>
         <tr><td style="padding:12px">${formatTextForEmail(wallText)}</td></tr>
         <tr><td style="padding:12px"><img src="${wallImg}" style="width:100%;display:block"></td></tr>
-        <tr><td style="background:${headerColor};color:#fff;padding:10px;text-align:center;font-weight:700">STOCK NEWS</td></tr>
+        <tr><td style="background:${accent};color:${headerText};padding:10px;text-align:center;font-weight:700">STOCK NEWS</td></tr>
         <tr><td style="padding:12px">${formatTextForEmail(stockNewsText)}</td></tr>
         <tr><td style="padding:12px"><img src="${stockNewsImg}" style="width:100%;display:block"></td></tr>
-        <tr><td style="background:${headerColor};color:#fff;padding:10px;text-align:center;font-weight:700">SPOTLIGHT</td></tr>
+        <tr><td style="background:${accent};color:${headerText};padding:10px;text-align:center;font-weight:700">SPOTLIGHT</td></tr>
         <tr><td style="padding:12px">${formatTextForEmail(spotlightText)}</td></tr>
-        <tr><td style="background:${headerColor};color:#fff;padding:10px;text-align:center;font-weight:700">PREFERRED TRADES</td></tr>
+        <tr><td style="background:${accent};color:${headerText};padding:10px;text-align:center;font-weight:700">PREFERRED TRADES</td></tr>
         <tr><td style="padding:12px">${formatTextForEmail(tradesText)}</td></tr>
-        <tr><td style="background:${headerColor};color:#fff;padding:10px;text-align:center;font-weight:700">CHART OF THE DAY</td></tr>
+        <tr><td style="background:${accent};color:${headerText};padding:10px;text-align:center;font-weight:700">CHART OF THE DAY</td></tr>
         <tr><td style="padding:12px">${formatTextForEmail(chartPre)}</td></tr>
         <tr><td style="padding:12px"><img src="${chartImg}" style="width:100%;display:block"></td></tr>
         <tr><td style="padding:12px">${formatTextForEmail(chartPost)}</td></tr>
-        <tr><td style="background:${headerColor};color:#fff;padding:12px;text-align:center;font-size:12px">© 2026 | All Rights Reserved</td></tr>
+        <tr><td style="background:${accent};color:${headerText};padding:12px;text-align:center;font-size:12px">© 2026 | All Rights Reserved</td></tr>
       </table>
     `;
   };

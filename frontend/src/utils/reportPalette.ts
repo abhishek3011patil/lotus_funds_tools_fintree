@@ -49,3 +49,18 @@ export const reportText = (accent: string): string => {
   if (lightContrast >= 4.5) return LIGHT_TEXT;
   return MAX_CONTRAST_TEXT;
 };
+
+/** Use a brand-colored title that stays readable on a white report page. */
+export const reportInk = (color: string): string => {
+  const accent = reportAccent(color);
+  const channels = channelsOf(accent);
+  if (luminance(channels) <= 0.18) return accent;
+  let low = 0;
+  let high = 1;
+  for (let i = 0; i < 16; i++) {
+    const midpoint = (low + high) / 2;
+    if (luminance(channels.map(channel => channel * (1 - midpoint))) > 0.18) low = midpoint;
+    else high = midpoint;
+  }
+  return hexOf(channels.map(channel => channel * (1 - high)));
+};
