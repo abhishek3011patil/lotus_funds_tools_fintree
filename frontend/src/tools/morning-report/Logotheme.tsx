@@ -1,3 +1,4 @@
+import { reportAccent, reportText } from "../../utils/reportPalette";
 import PasteableFileInput from "../../components/common/PasteableFileInput";
 import React, { useState, useEffect, useRef } from 'react';
 import { useNavigate } from 'react-router-dom';
@@ -37,13 +38,14 @@ const Logotheme: React.FC = () => {
 
   // YOUR EXISTING COLOR LOGIC
   const injectGlobalStyles = (doc: Document, themeHex: string) => {
+    const foreground = reportText(themeHex);
     const styleTag = doc.createElement('style');
     styleTag.innerHTML = `
       body { font-family: Arial, Helvetica, sans-serif !important; color: #333 !important; padding: 20px !important; }
       header { display: flex !important; flex-direction: column !important; align-items: center !important; text-align: center !important; margin-bottom: 20px !important; }
       table { width: 100% !important; border-collapse: collapse !important; margin: 15px 0 !important; }
       table td, table th { background-color: #ffffff !important; color: #333333 !important; border: 1px solid #eeeeee !important; padding: 10px 8px !important; }
-      table thead tr:first-child th, table thead tr:first-child td { background-color: ${themeHex} !important; color: #ffffff !important; font-weight: 700 !important; text-transform: uppercase !important; }
+      table thead tr:first-child th, table thead tr:first-child td { background-color: ${themeHex} !important; color: ${foreground} !important; font-weight: 700 !important; text-transform: uppercase !important; }
       table td.trend-pos { color: #00C853 !important; font-weight: bold !important; }
       table td.trend-neg { color: #D50000 !important; font-weight: bold !important; }
       table td.trend-neu { color: #757575 !important; font-weight: bold !important; }
@@ -69,6 +71,7 @@ const Logotheme: React.FC = () => {
   const applyThemeAndBrand = ({ html, logoDataURL, themeHex, footerText }: any) => {
     const parser = new DOMParser();
     const doc = parser.parseFromString(html, "text/html");
+    themeHex = reportAccent(themeHex);
     injectGlobalStyles(doc, themeHex);
     const headerImg = doc.querySelector("header img") as HTMLImageElement;
     if (headerImg && logoDataURL) {
@@ -85,7 +88,7 @@ const Logotheme: React.FC = () => {
     // This version removes the extra lines and uses ${themeHex} for the text color
     footer.innerHTML = `
       <div style="text-align:center; margin-top:25px; padding: 0 10px;">
-        <p style="font-size: 11px; color: ${themeHex}; line-height: 1.4; margin: 0; font-weight: 500;">
+        <p style="font-size: 11px; color: #334155; line-height: 1.4; margin: 0; font-weight: 500;">
           Disclaimer : Stock market investments are subject to market risks. All information 
           provided is for educational and informational purposes only and represents personal 
           views. It is not investment advice. Clients may hold positions in mentioned stocks and 

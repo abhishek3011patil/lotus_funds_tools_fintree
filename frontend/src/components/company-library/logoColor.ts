@@ -1,3 +1,4 @@
+import { reportAccent } from "../../utils/reportPalette";
 const FALLBACK_COLOR = "#0758b5";
 
 export const readLogo = (file: File): Promise<string> => new Promise((resolve, reject) => {
@@ -79,11 +80,11 @@ export const dominantBrandColor = (dataUrl: string): Promise<string> => new Prom
     const strongest = families.reduce((a, b) => b.weight > a.weight ? b : a);
     if (!strongest.weight) return resolve(FALLBACK_COLOR);
     const brightness = (family: typeof strongest) => (family.r * 0.2126 + family.g * 0.7152 + family.b * 0.0722) / family.weight;
-    // Similar-sized brand colors: use the darker one, which works better as a report heading.
+    // Similar-sized brand colors: prefer the brighter accent within the dominant brand families.
     const best = families.filter(family => family.weight >= strongest.weight * 0.85)
-      .reduce((a, b) => brightness(b) < brightness(a) ? b : a, strongest);
+      .reduce((a, b) => brightness(b) > brightness(a) ? b : a, strongest);
     const channels = [best.r, best.g, best.b].map(channel => Math.round(channel / best.weight));
-    resolve(`#${channels.map(channel => channel.toString(16).padStart(2, "0")).join("")}`);
+    resolve(reportAccent(`#${channels.map(channel => channel.toString(16).padStart(2, "0")).join("")}`));
   };
   image.onerror = () => reject(new Error("Could not open logo"));
   image.src = dataUrl;

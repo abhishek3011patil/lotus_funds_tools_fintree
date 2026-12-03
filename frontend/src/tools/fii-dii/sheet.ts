@@ -1,3 +1,4 @@
+import { reportAccent, reportText } from "../../utils/reportPalette";
 import type { CompanyBrand } from "../../services/companyBrands.service";
 
 export const DATA_FIELDS = [
@@ -54,12 +55,6 @@ const formatDate = (raw: string) => {
   return `${weekday}, ${month} ${day}${suffix} ${date.getFullYear()}`;
 };
 
-const readableText = (color: string) => {
-  const channels = [1, 3, 5].map(offset => parseInt(color.slice(offset, offset + 2), 16) / 255);
-  const [r, g, b] = channels.map(value => value <= 0.04045 ? value / 12.92 : ((value + 0.055) / 1.055) ** 2.4);
-  return 0.2126 * r + 0.7152 * g + 0.0722 * b > 0.42 ? "#163249" : "#ffffff";
-};
-
 const table = (heading: string, x: number, y: number, width: number, rows: Array<[string, string]>, color: string, textColor: string, rowHeight: number) => {
   const split = x + width * 0.51;
   const headingHeight = 90;
@@ -81,8 +76,8 @@ const table = (heading: string, x: number, y: number, width: number, rows: Array
 };
 
 export const createFiiDiiSvg = (data: FiiDiiData, company: CompanyBrand): string => {
-  const color = company.color;
-  const textColor = readableText(color);
+  const color = reportAccent(company.color);
+  const textColor = reportText(color);
   const values = (group: string): Array<[string, string]> => DATA_FIELDS.filter(field => field.group === group)
     .map(field => [field.label, formatAmount(data.values[field.key])]);
   const waves = Array.from({ length: 10 }, (_, index) => {
