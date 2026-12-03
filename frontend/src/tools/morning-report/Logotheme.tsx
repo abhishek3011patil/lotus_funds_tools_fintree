@@ -1,5 +1,6 @@
 import { reportAccent, reportText } from "../../utils/reportPalette";
 import PasteableFileInput from "../../components/common/PasteableFileInput";
+import CompanyLibrary, { type CompanyLibraryState } from "../../components/company-library/CompanyLibrary";
 import React, { useState, useEffect, useRef } from 'react';
 import { useNavigate } from 'react-router-dom';
 import JSZip from 'jszip';
@@ -26,13 +27,24 @@ const Logotheme: React.FC = () => {
   const baseReportHTML = localStorage.getItem('reportHTML') || 
     '<p style="padding:16px">No report found in localStorage.</p>';
 
-  const previewRef = useRef<HTMLDivElement>(null);
   const sandboxRef = useRef<HTMLDivElement>(null);
 
   const [logoStates, setLogoStates] = useState<LogoState[]>([]);
   const [selectedLogoIdx, setSelectedLogoIdx] = useState<number>(0);
+  const [library, setLibrary] = useState<CompanyLibraryState>({ companies: [], selectedIds: [], previewId: "" });
+  const [useSavedCompanies, setUseSavedCompanies] = useState(true);
   const [status, setStatus] = useState<string>('Idle');
   const [isGenerating, setIsGenerating] = useState<boolean>(false);
+  const [previewHtml, setPreviewHtml] = useState(baseReportHTML);
+
+  const previewCompany = library.companies.find(company => company.id === library.previewId) || library.companies[0];
+  const previewLogo: LogoState | undefined = useSavedCompanies
+    ? previewCompany && { dataURL: previewCompany.logoDataUrl, color: previewCompany.color, label: previewCompany.name }
+    : logoStates[selectedLogoIdx];
+  const exportLogos: LogoState[] = useSavedCompanies
+    ? library.companies.filter(company => library.selectedIds.includes(company.id))
+      .map(company => ({ dataURL: company.logoDataUrl, color: company.color, label: company.name }))
+    : logoStates;
 
   const sleep = (ms: number) => new Promise(r => setTimeout(r, ms));
 
@@ -110,19 +122,19 @@ const Logotheme: React.FC = () => {
     `;
   };
   useEffect(() => {
-    if (logoStates.length > 0) {
-      const logo = logoStates[selectedLogoIdx];
+    if (previewLogo) {
+      const logo = previewLogo;
       const html = applyThemeAndBrand({
         html: baseReportHTML,
         logoDataURL: logo.dataURL,
         themeHex: logo.color,
         footerText: logo.label
       });
-      if (previewRef.current) previewRef.current.innerHTML = html;
-    } else if (previewRef.current) {
-      previewRef.current.innerHTML = baseReportHTML;
+      setPreviewHtml(html);
+    } else {
+      setPreviewHtml(baseReportHTML);
     }
-  }, [selectedLogoIdx, logoStates]);
+  }, [previewLogo?.dataURL, previewLogo?.color, previewLogo?.label, baseReportHTML]);
 
   const handleLogoInput = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const files = Array.from(e.target.files || []);
@@ -149,12 +161,16 @@ const Logotheme: React.FC = () => {
     }
     setLogoStates(newStates);
     setSelectedLogoIdx(0);
+    setUseSavedCompanies(false);
   };
 
   // THE FIX: MATCHING YOUR HTML LOGIC FOR PDF GENERATION
 // THE FINAL FIX: Ensuring rendering happens before capture
 const generateZip = async () => {
-  if (logoStates.length === 0) return;
+  if (exportLogos.length === 0) {
+    setStatus(useSavedCompanies ? "Select at least one saved company." : "Upload at least one logo.");
+    return;
+  }
 
   setIsGenerating(true);
   setStatus("Starting Generation...");
@@ -164,9 +180,9 @@ const generateZip = async () => {
     const folder = zip.folder("Morning_Reports");
     if (!folder) return;
 
-    for (let i = 0; i < logoStates.length; i++) {
-      const item = logoStates[i];
-      setStatus(`Processing ${i + 1}/${logoStates.length}: ${item.label}`);
+    for (let i = 0; i < exportLogos.length; i++) {
+      const item = exportLogos[i];
+      setStatus(`Processing ${i + 1}/${exportLogos.length}: ${item.label}`);
 
       const htmlOut = applyThemeAndBrand({
         html: baseReportHTML,
@@ -187,21 +203,15 @@ const generateZip = async () => {
         iframe.style.border = "none";
         iframe.style.background = "white";
 
-        sandboxRef.current.appendChild(iframe);
-
-        const iframeDoc =
-          iframe.contentDocument || iframe.contentWindow?.document;
-
-        if (!iframeDoc) continue;
-
-        iframeDoc.open();
-        iframeDoc.write(htmlOut);
-        iframeDoc.close();
-
-        // ✅ Properly typed iframe load wait (FIXED)
-        await new Promise<void>((resolve) => {
+        iframe.srcdoc = htmlOut;
+        const loaded = new Promise<void>((resolve, reject) => {
           iframe.onload = () => resolve();
+          iframe.onerror = () => reject(new Error(`Could not render ${item.label}`));
         });
+        sandboxRef.current.appendChild(iframe);
+        await loaded;
+        const iframeDoc = iframe.contentDocument || iframe.contentWindow?.document;
+        if (!iframeDoc) throw new Error(`Could not render ${item.label}`);
 
         await sleep(300);
 
@@ -245,31 +255,40 @@ const generateZip = async () => {
   return (
     <div style={{ backgroundColor: '#f4f6f8', minHeight: '100vh' }}>
       <header style={appHeaderStyle}>
-        <h1>Logo & Theme Generator</h1>
+        <h1>Morning Report Branding</h1>
         <div style={{ marginLeft: 'auto', display: 'flex', gap: '10px' }}>
           <button onClick={() => navigate(-1)} style={backBtnStyle}>Back</button>
-          <button onClick={generateZip} disabled={isGenerating} style={btnStyle}>
-            {isGenerating ? 'Wait...' : 'Generate ZIP'}
+          <button onClick={generateZip} disabled={isGenerating || exportLogos.length === 0} style={btnStyle}>
+            {isGenerating ? 'Creating reports...' : 'Download selected ZIP'}
           </button>
         </div>
       </header>
       <div style={containerStyle}>
         <div style={rowStyle}>
           <div style={cardStyle}>
-            <h3>1) Upload Logos</h3>
-            <PasteableFileInput type="file" multiple accept="image/*" onChange={handleLogoInput} />
-            <div style={thumbsGridStyle}>
-              {logoStates.map((logo, idx) => (
-                <div key={idx} onClick={() => setSelectedLogoIdx(idx)} 
-                     style={{ ...thumbStyle, border: idx === selectedLogoIdx ? `3px solid ${logo.color}` : '1px solid #ddd' }}>
-                  <img src={logo.dataURL} style={{ maxWidth: '40px' }} alt="" />
-                </div>
-              ))}
+            <h3>1) Choose company logos</h3>
+            <div style={{ display: 'flex', gap: '8px', marginBottom: '16px' }}>
+              <button type="button" aria-pressed={useSavedCompanies} onClick={() => setUseSavedCompanies(true)} disabled={isGenerating} style={useSavedCompanies ? btnStyle : backBtnStyle}>Saved companies</button>
+              <button type="button" aria-pressed={!useSavedCompanies} onClick={() => setUseSavedCompanies(false)} disabled={isGenerating} style={!useSavedCompanies ? btnStyle : backBtnStyle}>One-time logos</button>
+            </div>
+            <div hidden={!useSavedCompanies}><CompanyLibrary onChange={setLibrary} onMessage={setStatus} disabled={isGenerating} /></div>
+            <div hidden={useSavedCompanies}>
+              <p>Upload logos for this report only. Saved companies are shared with the FII/DII and Market Dashboard tools.</p>
+              <PasteableFileInput type="file" multiple accept="image/*" onChange={handleLogoInput} disabled={isGenerating} />
+              <div style={thumbsGridStyle}>
+                {logoStates.map((logo, idx) => (
+                  <button type="button" key={idx} onClick={() => setSelectedLogoIdx(idx)} aria-label={`Preview ${logo.label}`} aria-pressed={idx === selectedLogoIdx}
+                    style={{ ...thumbStyle, border: idx === selectedLogoIdx ? `3px solid ${reportAccent(logo.color)}` : '1px solid #ddd', background: '#fff' }}>
+                    <img src={logo.dataURL} style={{ maxWidth: '40px', maxHeight: '40px' }} alt="" />
+                  </button>
+                ))}
+              </div>
             </div>
           </div>
           <div style={cardStyle}>
             <h3>2) Preview</h3>
-            <div style={previewWrapStyle}><div ref={previewRef}></div></div>
+            <p>{previewLogo ? `Previewing ${previewLogo.label}` : 'Choose a saved company or upload a logo to preview the report.'}</p>
+            <div style={previewWrapStyle}><iframe title="Morning report preview" srcDoc={previewHtml} style={{ width: '100%', height: '100%', border: 0 }} /></div>
           </div>
         </div>
         <div style={{ ...cardStyle, marginTop: '20px' }}>Status: {status}</div>
