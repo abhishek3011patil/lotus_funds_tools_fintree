@@ -38,6 +38,47 @@ describe("research call media delivery", () => {
     }]);
   });
 
+  it.each(["json", "legacy-path"])("sends only newly added files from cumulative Errata (%s predecessor)", async previousType => {
+    await fs.mkdir(uploadDir, { recursive: true });
+    const oldName = `${randomUUID()}.png`;
+    const newName = `${randomUUID()}.pdf`;
+    const oldPath = path.join(uploadDir, oldName);
+    const newPath = path.join(uploadDir, newName);
+    await fs.writeFile(oldPath, "old chart");
+    await fs.writeFile(newPath, "new note");
+    filesToRemove.push(oldPath, newPath);
+
+    const db = { query: vi.fn()
+      .mockResolvedValueOnce({ rows: [{
+        version_type: "ERRATA", version_number: 2, parent_call_id: "root-call",
+        attachments: [
+          { url: `/uploads/${oldName}`, name: "old chart.png", mimeType: "image/png" },
+          { url: `/uploads/${newName}`, name: "new note.pdf", mimeType: "application/pdf" },
+        ],
+        file_url: oldPath,
+      }] })
+      .mockResolvedValueOnce({ rows: [{
+        attachments: previousType === "json" ? [{ url: `/uploads/${oldName}`, name: "old chart.png" }] : [],
+        file_url: previousType === "json" ? oldPath : `C:\\old-backend\\uploads\\${oldName}`,
+      }] }),
+    };
+
+    const media = await loadResearchCallMedia("errata-call", db as any);
+    expect(media.map(file => file.fileName)).toEqual(["new note.pdf"]);
+    expect(db.query).toHaveBeenCalledTimes(2);
+  });
+
+  it("fails closed when an Errata predecessor cannot be found", async () => {
+    const db = { query: vi.fn()
+      .mockResolvedValueOnce({ rows: [{
+        version_type: "ERRATA", version_number: 2, parent_call_id: "root-call",
+        attachments: [{ url: "/uploads/unknown.pdf", name: "unknown.pdf" }],
+      }] })
+      .mockResolvedValueOnce({ rows: [] }),
+    };
+    expect(await loadResearchCallMedia("errata-call", db as any)).toEqual([]);
+  });
+
   it("sends every file as a reply after the call text without duplicating text on media failure", async () => {
     const client = {
       sendMessage: vi.fn().mockResolvedValue({ id: 42 }),
@@ -53,7 +94,10 @@ describe("research call media delivery", () => {
     expect(client.sendFile).toHaveBeenCalledTimes(2);
     expect(client.sendFile.mock.calls[0][1]).toMatchObject({ replyTo: 42, forceDocument: false });
     expect(client.sendFile.mock.calls[1][1]).toMatchObject({ replyTo: 42, forceDocument: true });
-    expect(failures).toEqual([{ fileName: "note.pdf", reason: "upload failed" }]);
+    expect(failures).toEqual({
+      messageIds: [42],
+      failedAttachments: [{ fileName: "note.pdf", reason: "upload failed" }],
+    });
   });
 
   it("keeps WhatsApp media switched off during the trial", () => {

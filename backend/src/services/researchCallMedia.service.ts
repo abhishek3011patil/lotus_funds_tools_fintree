@@ -39,19 +39,49 @@ const storedFileName = (value: unknown): string | null => {
   return null;
 };
 
+const historicalFileName = (value: unknown): string | null => {
+  const current = storedFileName(value);
+  if (current || typeof value !== "string") return current;
+  // A predecessor may refer to an upload copied from an older Windows host.
+  // Its basename is enough to exclude it; it is never used as a send path.
+  const name = path.posix.basename(value.replace(/\\/g, "/"));
+  return /^[A-Za-z0-9._-]+$/.test(name) && name !== "." && name !== ".." ? name : null;
+};
+
 export const loadResearchCallMedia = async (
   researchCallId: string,
   db: PoolClient | typeof pool = pool,
 ): Promise<ResearchCallMedia[]> => {
   const result = await db.query(
-    `SELECT attachments, file_url FROM research_calls WHERE id = $1`,
+    `SELECT attachments, file_url, version_type, version_number, parent_call_id
+     FROM research_calls WHERE id = $1`,
     [researchCallId],
   );
   if (!result.rows[0]) throw new Error(`Research call not found: ${researchCallId}`);
 
   const call = result.rows[0];
   const attachments = Array.isArray(call.attachments) ? call.attachments : [];
-  const sources = attachments.length ? attachments : call.file_url ? [{ url: call.file_url }] : [];
+  let sources = attachments.length ? attachments : call.file_url ? [{ url: call.file_url }] : [];
+  if (String(call.version_type || "").toUpperCase() === "ERRATA" && sources.length) {
+    const version = Number(call.version_number);
+    if (!call.parent_call_id || !Number.isSafeInteger(version) || version < 1) return [];
+    const previousResult = await db.query(
+      `SELECT attachments, file_url FROM research_calls
+       WHERE (id = $1 OR parent_call_id = $1)
+         AND id <> $2 AND COALESCE(version_number, 0) < $3
+       ORDER BY COALESCE(version_number, 0) DESC, created_at DESC
+       LIMIT 1`,
+      [call.parent_call_id, researchCallId, version],
+    );
+    const previous = previousResult.rows[0];
+    // Without the predecessor we cannot prove which files are new. Fail closed.
+    if (!previous) return [];
+    const previousFiles = new Set([
+      ...(Array.isArray(previous.attachments) ? previous.attachments.map((file: { url?: unknown }) => historicalFileName(file?.url)) : []),
+      historicalFileName(previous.file_url),
+    ].filter(Boolean));
+    sources = sources.filter((file: { url?: unknown }) => !previousFiles.has(storedFileName(file?.url)));
+  }
   const media: ResearchCallMedia[] = [];
   const seen = new Set<string>();
   const realUploadDir = await fs.realpath(uploadDir);

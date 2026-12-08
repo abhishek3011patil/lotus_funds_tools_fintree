@@ -319,7 +319,22 @@ export interface CallTemplate {
 
 export const DEFAULT_RA_CANVAS: Record<ResearchCallMessageType, string> = {
   NEW_CALL: "{{publishedAt}}\nRESEARCH RECOMMENDATION:\n{{action}} {{symbol}} {{expiry}} {{callType}}\nEntry Price: {{entry}}\nTarget: {{target1}}\nStop Loss: {{stopLoss1}}\nHolding Period: {{holdingPeriod}}\nRationale: {{rationale}}\nLot Size: {{lotSize}}\n{{riskRewardPerLot}}\nStatus: {{status}}\nResearch Analyst: {{raName}} ({{organization}})\nSEBI Registration No: {{sebiRegistration}}\nContact No: {{contact}}\nEmail ID: {{email}}\nDisclaimer: {{disclaimer}}",
-  ERRATA: "{{publishedAt}}\nERRATA / CORRECTION:\n{{action}} {{symbol}} {{expiry}} {{callType}}\nEntry Price: {{entry}}\nTarget: {{target1}}\nStop Loss: {{stopLoss1}}\nHolding Period: {{holdingPeriod}}\nReason for Correction: {{errataReason}}\nResearch Analyst: {{raName}} ({{organization}})\nSEBI Registration No: {{sebiRegistration}}\nContact No: {{contact}}\nEmail ID: {{email}}\nDisclaimer: {{disclaimer}}",
+  ERRATA: "{{publishedAt}}\nERRATA / CORRECTION:\n{{action}} {{instrument}} {{expiry}} {{callType}}\nEntry Price: {{entry}}\nTarget: {{target1}}\nStop Loss: {{stopLoss1}}\nHolding Period: {{holdingPeriod}}\nReason for Correction: {{errataReason}}\nResearch Analyst: {{raName}} ({{organization}})\nSEBI Registration No: {{sebiRegistration}}\nContact No: {{contact}}\nEmail ID: {{email}}\nDisclaimer: {{disclaimer}}",
+};
+
+// Older saved Errata canvases used the 30-character symbol in the main stock
+// line. Keep their other customizations, but render that line with the full
+// display name for new previews and publications.
+export const normalizeLegacyErrataCanvas = (
+  template: CallTemplate,
+  messageType: ResearchCallMessageType,
+): CallTemplate => {
+  if (messageType !== "ERRATA" || !template?.canvasText) return template;
+  const canvasText = template.canvasText.replace(
+    /(\{\{action\}\}[ \t]+)\{\{symbol\}\}(?=[ \t]+\{\{expiry\}\}[ \t]+\{\{callType\}\})/g,
+    "$1{{instrument}}",
+  );
+  return canvasText === template.canvasText ? template : { ...template, canvasText };
 };
 
 export const RA_CANVAS_VALUES = [
@@ -492,7 +507,7 @@ export const formatDefaultRaErrata = (
   const expiryMonth = expiryDate && !Number.isNaN(expiryDate.getTime())
     ? expiryDate.toLocaleString("en-IN", { month: "long" }).toUpperCase() : "";
   const action = String(call.action || "Buy").toLowerCase() === "sell" ? "Sell" : "Buy";
-  const instrumentLine = [action, call.symbol || call.instrument || "N/A", expiryMonth, String(call.callType || "").toUpperCase()].filter(Boolean).join(" ");
+  const instrumentLine = [action, call.instrument || call.symbol || "N/A", expiryMonth, String(call.callType || "").toUpperCase()].filter(Boolean).join(" ");
   return [
     call.publishedAt || "N/A",
     "ERRATA / CORRECTION:",

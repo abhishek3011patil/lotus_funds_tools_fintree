@@ -15,8 +15,12 @@ and `research_calls.attachments` (JSONB),
 with the original filename, public upload path, MIME type and size for every
 file. Existing `file_url` values are retained and used as a fallback. New
 records also populate `file_url` with the first file for older clients.
-Corrections inherit the complete attachment list. Exiting or publishing a
-draft updates the same row, retaining its attachments.
+Each Errata version stores only files uploaded with that correction; earlier
+files remain on their original version in call history and are not resent to
+Telegram, WhatsApp, broker channels, or the latest-call feed. Delivery of
+older cumulative Errata records also excludes attachments from the previous
+version. Exiting a call sends no media; publishing a draft retains its saved
+attachments and sends them with the initial publication.
 
 The multipart create-call endpoint accepts repeated `files` fields, as well
 as the legacy single `file` field. Both share the 10-file total limit.

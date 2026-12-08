@@ -12,6 +12,7 @@ import type { SidebarItem } from "../../types/sidebar";
 import NotificationsNoneIcon from "@mui/icons-material/NotificationsNone";
 import Badge from "@mui/material/Badge";
 import PhoneInTalkIcon from "@mui/icons-material/PhoneInTalk";
+import { apiUrl } from "../../utils/apiUrl";
 
 const automationSidebarItems: SidebarItem[] = [
   {
@@ -69,7 +70,7 @@ const AppLayout = () => {
   const fetchUnreadCount = async () => {
   try {
     const res = await fetch(
-      `${import.meta.env.VITE_API_URL}/notifications/unread-count`,
+      apiUrl("/notifications/unread-count"),
       {
         headers: {
           Authorization: `Bearer ${localStorage.getItem("token")}`,

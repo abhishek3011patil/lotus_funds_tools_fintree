@@ -210,13 +210,16 @@ export const createResearchCall = async (
       selectedGroups: [] as Array<{ id: string; name: string }>,
       recipients: [],
     };
-    if (normalizedStatus === "PUBLISHED") {
+    // Preserve a draft's selected groups so Initiate can restore the audience.
+    // Resolve recipients again at publish time, when membership may have changed.
+    if (normalizedStatus === "PUBLISHED" || requestedAudience.mode === "GROUPS") {
       try {
         resolvedAudience = await resolveResearchAudience({
           raUserId: req.user!.id,
           mode: requestedAudience.mode,
           groupIds: requestedAudience.groupIds,
           db: pool,
+          allowEmptyRecipients: normalizedStatus === "DRAFT",
         });
       } catch (audienceError) {
         return res.status(400).json({
@@ -917,16 +920,16 @@ if (nextLotSize !== null && (!Number.isSafeInteger(nextLotSize) || nextLotSize <
   await client.query("ROLLBACK");
   return res.status(400).json({ message: "Lot Size must be a positive whole number." });
 }
-    const existingAttachments = Array.isArray(existingCall.attachments)
-      ? existingCall.attachments
-      : [];
     const newAttachments = files.map(file => ({
       url: `/uploads/${file.filename}`,
       name: file.originalname,
       mimeType: file.mimetype,
       size: file.size,
     }));
-    const attachments = [...existingAttachments, ...newAttachments];
+    // The previous version keeps its own files in call history. An Errata
+    // version only owns files uploaded with that correction, so no channel
+    // re-sends an earlier attachment as though it were new.
+    const attachments = newAttachments;
 
     // =========================================================
     // 2️⃣ VALIDATE STATUS
@@ -1230,7 +1233,7 @@ const insertResult = await client.query(
 
     errata_reason.trim(),
 
-    existingCall.file_url ?? files[0]?.path ?? null,
+    files[0]?.path ?? null,
     errataDisclaimerSnapshot,
     errataDisclaimerSnapshotAt,
 
@@ -2349,8 +2352,9 @@ const callsResult = await pool.query(
       rc.*
     ${baseQuery}
     ORDER BY rc.created_at DESC
+    ${paginationClause}
   `,
-  values
+  dataValues
 );
 
     return res.status(200).json({

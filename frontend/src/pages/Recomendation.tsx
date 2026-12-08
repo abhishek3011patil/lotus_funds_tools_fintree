@@ -32,6 +32,7 @@ import {
 import RecommendationsPanel from "../components/page_Mainapp/RecommendationsPanel";
 import { useLocation } from "react-router-dom";
 import RecommendationMediaUpload from "../components/common/RecommendationMediaUpload";
+import { resolveRecommendationMedia } from "../components/common/RecommendationMediaButton";
 
 import AdditionalPriceSection, {
   type AdditionalPriceField,
@@ -2018,7 +2019,6 @@ const handleClosePreview = () => {
   if (isSubmitting) return;
   setPreviewDialogOpen(false);
   setPreparedPreview(null);
-  setPendingDraftPublish(null);
 };
 
 const publishTrackedDraft = async (
@@ -2502,7 +2502,7 @@ const handleInitiate = useCallback(async (item: any) => {
     callType: item.call_type || "Cash",
     tradeType: item.trade_type || "Short Term",
     symbol: item.symbol || "SYM",
-    display_name: item.name || item.symbol || "",
+    display_name: item.name || item.display_name || item.symbol || "",
     lotSize: "",
     expiry: savedExpiry,
     entry: item.entry?.ideal?.toString() || "",
@@ -2526,7 +2526,7 @@ const handleInitiate = useCallback(async (item: any) => {
   };
 
   dispatch({ type: "SET_FORM", payload: formUpdate });
-  setDirectValue(item.name || item.symbol || "");
+  setDirectValue(item.name || item.display_name || item.symbol || "");
   setSelectedLocalStockName("");
   setIsErrataMode(false);
   setErrataSourceId(null);
@@ -2704,6 +2704,8 @@ const finalSymbol = String(
       has_vested_interest: form.hasVestedInterest,
 
       research_remarks: form.remark || null,
+      audience_mode: audienceMode,
+      audience_group_ids: JSON.stringify(audienceMode === "GROUPS" ? selectedAudienceGroupIds : []),
     };
 
     console.log("TRACK PAYLOAD:", payload);
@@ -3118,7 +3120,15 @@ const additionalPriceToggles = useMemo(
       >
         {pendingDraftPublish && (
           <Alert severity="info">
-            Draft loaded: {pendingDraftPublish.name || pendingDraftPublish.symbol}. Review the details below, then select Publish Call.
+            Draft loaded: {pendingDraftPublish.name || pendingDraftPublish.display_name || pendingDraftPublish.symbol}. Review the details below, then select Publish Call.
+            <Typography variant="caption" display="block">
+              Saved audience: {pendingDraftPublish.audience_mode === "GROUPS"
+                ? (Array.isArray(pendingDraftPublish.audience_groups_snapshot)
+                    ? pendingDraftPublish.audience_groups_snapshot.map((group: { name?: string }) => group.name).filter(Boolean).join(", ")
+                    : "Selected groups") || "Selected groups"
+                : "All connected recipients"}
+              {` · ${resolveRecommendationMedia(pendingDraftPublish.file_url, pendingDraftPublish.attachments).length} saved file(s)`}
+            </Typography>
           </Alert>
         )}
         {isErrataMode && (
@@ -3919,21 +3929,24 @@ sx={{
   }}
 >
             <RecommendationMediaUpload
+              key={pendingDraftPublish?.id || (isErrataMode ? `errata-${errataSourceId}` : "new-call")}
               files={selectedFiles}
               onChange={setSelectedFiles}
-              existingAttachments={Array.isArray(pendingDraftPublish?.attachments) ? pendingDraftPublish.attachments : []}
+              existingAttachments={pendingDraftPublish
+                ? resolveRecommendationMedia(pendingDraftPublish.file_url, pendingDraftPublish.attachments)
+                : []}
               disabled={isSubmitting || previewLoading}
             />
             {pendingDraftPublish && (
               <Typography variant="caption" color="text.secondary">
-                {Array.isArray(pendingDraftPublish.attachments) && pendingDraftPublish.attachments.length > 0
+                {resolveRecommendationMedia(pendingDraftPublish.file_url, pendingDraftPublish.attachments).length > 0
                   ? "Watchlist files stay attached when published. You can also add more files here."
                   : "Add files here if you want them attached to the published call."}
               </Typography>
             )}
             {isErrataMode && (
               <Typography variant="caption" color="text.secondary">
-                Existing attachments are retained; new uploads are added to this correction.
+                Earlier files remain in the original call history. Only files uploaded here go with this correction.
               </Typography>
             )}
             <Box sx={{ display: "flex", alignItems: "center", justifyContent: "space-between" }}>

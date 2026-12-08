@@ -1,5 +1,5 @@
 import PasteableFileInput from "./PasteableFileInput";
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Alert, Box, Button, Collapse, IconButton, Typography } from "@mui/material";
 import CloudUploadOutlinedIcon from "@mui/icons-material/CloudUploadOutlined";
 import CloseIcon from "@mui/icons-material/Close";
@@ -7,6 +7,8 @@ import ImageOutlinedIcon from "@mui/icons-material/ImageOutlined";
 import DescriptionOutlinedIcon from "@mui/icons-material/DescriptionOutlined";
 import ExpandMoreIcon from "@mui/icons-material/ExpandMore";
 import ExpandLessIcon from "@mui/icons-material/ExpandLess";
+import OpenInNewIcon from "@mui/icons-material/OpenInNew";
+import { openAuthenticatedUploads } from "../../utils/authenticatedUpload.utils";
 
 const ACCEPT = ".jpg,.jpeg,.png,.webp,.gif,.pdf,.doc,.docx,.xls,.xlsx,.csv,.txt,.ppt,.pptx";
 const EXTENSIONS = new Set(ACCEPT.split(","));
@@ -26,7 +28,32 @@ export default function RecommendationMediaUpload({
 }) {
   const input = useRef<HTMLInputElement>(null);
   const [error, setError] = useState("");
-  const [filesExpanded, setFilesExpanded] = useState(false);
+  const [filesExpanded, setFilesExpanded] = useState(existingAttachments.length > 0);
+  const [openingSavedUrl, setOpeningSavedUrl] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (existingAttachments.length > 0) setFilesExpanded(true);
+  }, [existingAttachments.length]);
+
+  const openSavedFile = async (url: string) => {
+    const token = localStorage.getItem("token");
+    if (!token) {
+      setError("Please log in again to open this attachment.");
+      return;
+    }
+    setError("");
+    setOpeningSavedUrl(url);
+    try {
+      await openAuthenticatedUploads(url, {
+        apiBaseUrl: import.meta.env.VITE_API_URL || "",
+        token,
+      });
+    } catch (openError) {
+      setError(openError instanceof Error ? openError.message : "Unable to open this attachment.");
+    } finally {
+      setOpeningSavedUrl(null);
+    }
+  };
 
   return (
     <Box sx={{ minWidth: 0 }}>
@@ -92,6 +119,18 @@ export default function RecommendationMediaUpload({
                     <Typography variant="body2" sx={{ fontWeight: 700, overflowWrap: "anywhere", lineHeight: 1.3 }}>{attachment.name || "Saved attachment"}</Typography>
                     <Typography variant="caption" color="text.secondary">Already saved with this watchlist item</Typography>
                   </Box>
+                  {attachment.url && (
+                    <Button
+                      size="small"
+                      startIcon={<OpenInNewIcon fontSize="small" />}
+                      aria-label={`Open ${attachment.name || "saved attachment"}`}
+                      disabled={openingSavedUrl === attachment.url}
+                      onClick={() => void openSavedFile(attachment.url!)}
+                      sx={{ flexShrink: 0, textTransform: "none" }}
+                    >
+                      {openingSavedUrl === attachment.url ? "Opening..." : "Open"}
+                    </Button>
+                  )}
                 </Box>
               ))}
               {files.map((file, index) => {

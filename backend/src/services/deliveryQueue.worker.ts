@@ -35,7 +35,8 @@ type WhatsAppJob = {
   phone_number: string;
   event_type:
     | "RESEARCH_CALL_PUBLISHED"
-    | "RESEARCH_CALL_ERRATA";
+    | "RESEARCH_CALL_ERRATA"
+    | "RESEARCH_CALL_EXITED";
   status: string;
   message: string;
   attempts: number;
@@ -393,7 +394,7 @@ if (!message) {
 
     // Text is already committed as sent before optional media delivery, so a
     // media failure never retries and duplicates the call text.
-    if (WHATSAPP_MEDIA_DELIVERY_ENABLED) {
+    if (WHATSAPP_MEDIA_DELIVERY_ENABLED && job.event_type !== "RESEARCH_CALL_EXITED") {
       try {
         const media = await sendWhatsAppCallMedia({
           researchCallId: job.research_call_id,
