@@ -23,6 +23,7 @@ import FilterListIcon from "@mui/icons-material/FilterList";
 import IconButton from "@mui/material/IconButton";
 import CloseIcon from "@mui/icons-material/Close";
 import AuditLogTable from './Admin common/AuditLogTable';
+import { apiUrl } from "../utils/apiUrl";
 
 interface AuditLog {
   log_id: string;
@@ -109,9 +110,8 @@ useEffect(() => {
     try {
       
       const token = localStorage.getItem("token");
-      const API_URL = import.meta.env.VITE_API_URL;
 //console.count("Fetching audit logs");
-      const response = await axios.get(`${API_URL}/api/audit-logs`, {
+      const response = await axios.get(apiUrl("/api/audit-logs"), {
         headers: {
           Authorization: `Bearer ${token}`,
         },
@@ -220,9 +220,7 @@ const handleConfirmExport = async () => {
 
   try {
     const token = localStorage.getItem("token");
-    const API_URL = import.meta.env.VITE_API_URL;
-
-const response = await axios.get(`${API_URL}/api/audit-logs/export`, {
+const response = await axios.get(apiUrl("/api/audit-logs/export"), {
   headers: {
     Authorization: `Bearer ${token}`,
   },

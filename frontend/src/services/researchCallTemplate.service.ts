@@ -1,6 +1,7 @@
 import axios from "axios";
 import {
   isValidCallTemplate,
+  normalizeLegacyErrataCanvas,
   type CallTemplate,
   type CallTemplateOwnerType,
   type ResearchCallMessageType,
@@ -37,7 +38,10 @@ const apiBaseUrl = import.meta.env.VITE_API_URL;
 
 export const fetchNamedResearchCallTemplates = async (token: string): Promise<NamedResearchCallTemplate[]> => {
   const response = await api.get<{ data?: NamedResearchCallTemplate[] }>("/research/named-message-templates", { headers: { Authorization: `Bearer ${token}` } });
-  return response.data.data ?? [];
+  return (response.data.data ?? []).map(item => ({
+    ...item,
+    template: normalizeLegacyErrataCanvas(item.template, item.messageType),
+  }));
 };
 
 export const saveNamedResearchCallTemplate = async (token: string, input: { templateId?: string; messageType: ResearchCallMessageType; name: string; template: CallTemplate; groupIds: string[] }) => {
@@ -80,7 +84,7 @@ export const fetchResearchCallTemplates = async (
     normalized.blocks.forEach(block => {
       if (block.type === "field" && (block.fieldKey === "disclaimer" || block.fieldKey === "brokerDisclaimer")) block.locked = false;
     });
-    return normalized;
+    return normalizeLegacyErrataCanvas(normalized, messageType);
   };
 
   return {

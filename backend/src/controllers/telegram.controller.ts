@@ -789,13 +789,14 @@ export const sendMessageToRAClients = async (
     let media = [] as Awaited<ReturnType<typeof loadResearchCallMedia>>;
     if (/^[a-f0-9-]{36}$/i.test(researchCallId)) {
       const callAudience = await pool.query(
-        `SELECT audience_mode, audience_recipient_snapshot FROM research_calls
+        `SELECT audience_mode, audience_recipient_snapshot, status FROM research_calls
          WHERE id = $1 AND ra_user_id = $2`,
         [researchCallId, raId],
       );
       const call = callAudience.rows[0];
       if (!call) return res.status(404).json({ success: false, message: "Research call audience was not found." });
-      media = await loadResearchCallMedia(researchCallId);
+      // Exits do not upload new files; do not resend the call's older media.
+      if (call.status !== "CLOSED") media = await loadResearchCallMedia(researchCallId);
       if (call.audience_mode === "GROUPS") {
         const recipients = Array.isArray(call.audience_recipient_snapshot) ? call.audience_recipient_snapshot : [];
         selectedClientIds = audienceClientIds(recipients);

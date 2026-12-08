@@ -40,11 +40,13 @@ export const resolveResearchAudience = async ({
   mode,
   groupIds,
   db,
+  allowEmptyRecipients = false,
 }: {
   raUserId: string;
   mode: AudienceMode;
   groupIds: string[];
   db: Queryable;
+  allowEmptyRecipients?: boolean;
 }) => {
   if (mode === "GROUPS" && groupIds.length === 0) {
     throw new Error("Select at least one audience group.");
@@ -169,7 +171,7 @@ export const resolveResearchAudience = async ({
     ...whatsappResult.rows.map(row => ({ type: "WHATSAPP" as const, id: row.id, name: row.name })),
   ];
 
-  if (mode === "GROUPS" && recipients.length === 0) {
+  if (mode === "GROUPS" && recipients.length === 0 && !allowEmptyRecipients) {
     throw new Error("The selected groups have no active recipients.");
   }
 

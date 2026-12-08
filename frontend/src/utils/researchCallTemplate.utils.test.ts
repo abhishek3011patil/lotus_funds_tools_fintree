@@ -2,8 +2,11 @@ import { describe, expect, it } from "vitest";
 import {
   CALL_TEMPLATE_STORAGE_KEY,
   CALL_TEMPLATE_VERSION,
+  DEFAULT_RA_CANVAS,
   createDefaultCallTemplate,
+  formatDefaultRaErrata,
   formatResearchCallMessage,
+  normalizeLegacyErrataCanvas,
   formatSavedResearchCallMessage,
   isValidCallTemplate,
   parseStoredCallTemplate,
@@ -137,6 +140,39 @@ describe("research-call template utilities", () => {
     expect(message).toContain(
       "Disclaimer: Investment/Trading in equities is subject to market risks."
     );
+  });
+
+  it("uses the full stock name in the default Errata message", () => {
+    const fullName = "A Very Long Company Name Beyond The Symbol Limit";
+    const message = formatDefaultRaErrata(
+      { ...callData, instrument: fullName, symbol: "A Very Long Company Name Bey" },
+      raData,
+    );
+
+    expect(message).toContain(fullName);
+    expect(DEFAULT_RA_CANVAS.ERRATA).toContain("{{instrument}}");
+  });
+
+  it("upgrades the stock line in an older saved Errata canvas without changing other fields", () => {
+    const fullName = "A Very Long Company Name Beyond The Symbol Limit";
+    const saved = {
+      ...createDefaultCallTemplate("ERRATA"),
+      standardLayout: false,
+      canvasText: DEFAULT_RA_CANVAS.ERRATA.replace("{{instrument}}", "{{symbol}}"),
+    };
+    const normalized = normalizeLegacyErrataCanvas(saved, "ERRATA");
+    const message = formatResearchCallMessage(
+      normalized,
+      { ...callData, instrument: fullName, symbol: fullName.slice(0, 30), errataReason: "Corrected target" },
+      raData,
+      "ERRATA",
+    );
+
+    expect(message).toContain(fullName);
+    expect(message).toContain("Reason for Correction: Corrected target");
+    expect(normalized.canvasText).toContain("{{action}} {{instrument}} {{expiry}} {{callType}}");
+    expect(saved.canvasText).toContain("{{action}} {{symbol}} {{expiry}} {{callType}}");
+    expect(normalizeLegacyErrataCanvas(saved, "NEW_CALL")).toBe(saved);
   });
 
   it("keeps only the spacing typed in an RA canvas and resolves live values", () => {
