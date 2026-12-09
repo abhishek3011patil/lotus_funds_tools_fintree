@@ -99,6 +99,9 @@ const AdminDashboard = () => {
   const fileInputRef = useRef<HTMLInputElement>(null);
   const [activeTab, setActiveTab] = useState<"ra" | "broker" | "client">("ra");
   const [rows, setRows] = useState<AdminRow[]>([]);
+  const [raError, setRaError] = useState("");
+const [brokerError, setBrokerError] = useState("");
+const [clientError, setClientError] = useState("");
   const [searchQuery, setSearchQuery] = useState("");
   const [page, setPage] = useState(1);
   const [filterTab, setFilterTab] = useState<"all" | "approved" | "requests" | "suspended">("all");
@@ -139,6 +142,7 @@ const AdminDashboard = () => {
 
   /* ================= LOAD DATA ================= */
   const loadRegistrations = async () => {
+     setRaError("");
     try {
       const token = localStorage.getItem("token");
       const response = await fetch(
@@ -146,9 +150,13 @@ const AdminDashboard = () => {
         { headers: { Authorization: `Bearer ${token}` } }
       );
 
-      if (!response.ok) return;
+      if (!response.ok) {
+  throw new Error(`Failed to load Research Analysts (${response.status})`);
+}
       const data = await response.json();
-      if (!Array.isArray(data)) return;
+      if (!Array.isArray(data)) {
+  throw new Error("Invalid response received from the server.");
+}
 
       const formatted: AdminRow[] = data.map((item: any) => ({
         id: item.ra_id || item.broker_id,
@@ -182,6 +190,7 @@ const AdminDashboard = () => {
       setRows(sortedFormatted);
     } catch (error) {
       console.error("Failed to load admin data:", error);
+      setRaError("Failed to load Research Analysts. Please try again.");
     }
   };
 
@@ -228,6 +237,7 @@ const handleActivate = async (userId: string) => {
 };
 
   const loadClients = async () => {
+    setClientError("");
     try {
       const response = await fetch(
         `${import.meta.env.VITE_API_URL}/api/client/register/admin/clients`,
@@ -251,10 +261,12 @@ const handleActivate = async (userId: string) => {
       );
     } catch (error) {
       console.error("Failed to load clients:", error);
+      setClientError("Failed to load clients. Please try again.");
     }
   };
 
   const loadBrokers = async () => {
+    setBrokerError("");
     try {
       const response = await fetch(
         `${import.meta.env.VITE_API_URL}/api/broker/all-brokers`,
@@ -262,6 +274,9 @@ const handleActivate = async (userId: string) => {
       );
       const data = await response.json();
       if (!response.ok) throw new Error(data.message || "Failed to load brokers");
+      if (!Array.isArray(data)) {
+  throw new Error("Invalid response received from the server.");
+}
 
       setBrokers(
         data.map((broker: any) => ({
@@ -283,14 +298,15 @@ const handleActivate = async (userId: string) => {
       );
     } catch (error) {
       console.error("Failed to load brokers:", error);
+      setBrokerError("Failed to load brokers. Please try again.");
     }
   };
 
-  useEffect(() => {
-    loadRegistrations();
-    loadClients();
-    loadBrokers();
-  }, []);
+useEffect(() => {
+  loadRegistrations();
+  loadClients();
+  loadBrokers();
+}, []);
 
 useEffect(() => {
   setPage(1);
@@ -966,7 +982,7 @@ const handleSuspend = async (userId: string) => {
               </TableHead>
 
               <TableBody>
-                {paginatedRows.map((row) => (
+                {!raError && paginatedRows.map((row) => (
                   <TableRow key={row.id} hover sx={{ "&:last-child td, &:last-child th": { border: 0 } }}>
                     <TableCell sx={{ fontWeight: 500 }}>{row.name}</TableCell>
                     <TableCell>
@@ -1073,13 +1089,24 @@ const handleSuspend = async (userId: string) => {
                   </TableRow>
                 ))}
 
-                {filteredRows.length === 0 && (
-                  <TableRow>
-                    <TableCell colSpan={7} align="center" sx={{ py: 3 }}>
-                      No matching Research Analysts found.
-                    </TableCell>
-                  </TableRow>
-                )}
+              {raError ? (
+  <TableRow>
+    <TableCell colSpan={7} align="center" sx={{ py: 3 }}>
+      <Stack spacing={1} alignItems="center">
+        <Typography color="error">{raError}</Typography>
+        <Button variant="outlined" size="small" onClick={loadRegistrations}>
+          Retry
+        </Button>
+      </Stack>
+    </TableCell>
+  </TableRow>
+) : filteredRows.length === 0 ? (
+  <TableRow>
+    <TableCell colSpan={7} align="center" sx={{ py: 3 }}>
+      No matching Research Analysts found.
+    </TableCell>
+  </TableRow>
+) : null}
               </TableBody>
             </Table>
           </TableContainer>
@@ -1149,7 +1176,7 @@ const handleSuspend = async (userId: string) => {
                 </TableRow>
               </TableHead>
               <TableBody>
-                {paginatedBrokers.map((broker) => (
+                {!brokerError && paginatedBrokers.map((broker) => (
                   <TableRow key={broker.id} hover>
                     <TableCell>
                       <Stack direction="row" spacing={1.25} alignItems="center">
@@ -1215,13 +1242,24 @@ const handleSuspend = async (userId: string) => {
                   </TableRow>
                 ))}
 
-                {filteredBrokers.length === 0 && (
-                  <TableRow>
-                    <TableCell colSpan={7} align="center" sx={{ py: 3 }}>
-                      No matching brokers found.
-                    </TableCell>
-                  </TableRow>
-                )}
+               {brokerError ? (
+  <TableRow>
+    <TableCell colSpan={7} align="center" sx={{ py: 3 }}>
+      <Stack spacing={1} alignItems="center">
+        <Typography color="error">{brokerError}</Typography>
+        <Button variant="outlined" size="small" onClick={loadBrokers}>
+          Retry
+        </Button>
+      </Stack>
+    </TableCell>
+  </TableRow>
+) : filteredBrokers.length === 0 ? (
+  <TableRow>
+    <TableCell colSpan={7} align="center" sx={{ py: 3 }}>
+      No matching brokers found.
+    </TableCell>
+  </TableRow>
+) : null}
               </TableBody>
             </Table>
           </TableContainer>
@@ -1288,7 +1326,7 @@ const handleSuspend = async (userId: string) => {
                 </TableRow>
               </TableHead>
               <TableBody>
-                {paginatedClients.map((client) => (
+                {!clientError && paginatedClients.map((client) => (
                   <TableRow key={client.id} hover>
                     <TableCell sx={{ fontWeight: 500 }}>
                       <Stack direction="row" spacing={1.25} alignItems="center">
@@ -1332,13 +1370,24 @@ const handleSuspend = async (userId: string) => {
                   </TableRow>
                 ))}
 
-                {filteredClients.length === 0 && (
-                  <TableRow>
-                    <TableCell colSpan={6} align="center" sx={{ py: 3 }}>
-                      No matching clients found.
-                    </TableCell>
-                  </TableRow>
-                )}
+              {clientError ? (
+  <TableRow>
+    <TableCell colSpan={6} align="center" sx={{ py: 3 }}>
+      <Stack spacing={1} alignItems="center">
+        <Typography color="error">{clientError}</Typography>
+        <Button variant="outlined" size="small" onClick={loadClients}>
+          Retry
+        </Button>
+      </Stack>
+    </TableCell>
+  </TableRow>
+) : filteredClients.length === 0 ? (
+  <TableRow>
+    <TableCell colSpan={6} align="center" sx={{ py: 3 }}>
+      No matching clients found.
+    </TableCell>
+  </TableRow>
+) : null}
               </TableBody>
             </Table>
           </TableContainer>

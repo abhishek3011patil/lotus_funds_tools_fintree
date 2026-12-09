@@ -93,11 +93,6 @@ const AdminAuditLogs: React.FC = () => {
   const [filterDialogOpen, setFilterDialogOpen] = useState(false);
   const [filterFromDate, setFilterFromDate] = useState("");
 const [filterToDate, setFilterToDate] = useState("");
-
-  // ── NEW: dialog state ──────────────────────────────────────────────
-  const [exportFromDate, setExportFromDate] = useState('');
-  const [exportToDate, setExportToDate] = useState('');
-  const [exportError, setExportError] = useState('');
   // ──────────────────────────────────────────────────────────────────
 
   const [debouncedSearch, setDebouncedSearch] = useState("");
@@ -169,16 +164,6 @@ useEffect(() => {
     setRowsPerPage(parseInt(event.target.value, 10));
     setPage(0);
   };
-
-  // ── NEW: open dialog instead of console.log ───────────────────────
-const handleExport = () => {
-  setExportFromDate('');
-  setExportToDate('');
-  setExportError('');
-  setFilterDialogOpen(true);
-};
-
-
   // ──────────────────────────────────────────────────────────────────
 const handleResetFilters = () => {
   setSearchQuery("");
@@ -193,56 +178,31 @@ const handleResetFilters = () => {
 };
   // ── NEW: actual download logic ────────────────────────────────────
 const handleConfirmExport = async () => {
-  setExportError('');
-
-  if ((exportFromDate && !exportToDate) || (!exportFromDate && exportToDate)) {
-    setExportError("Please enter both From Date and To Date.");
-    return;
-  }
-
-  let fromDate: string | null = null;
-  let toDate: string | null = null;
-
-  if (exportFromDate && exportToDate) {
-    fromDate = parseManualDate(exportFromDate);
-    toDate = parseManualDate(exportToDate);
-
-    if (!fromDate || !toDate) {
-      setExportError("Please enter valid dates in DD/MM/YYYY format.");
-      return;
-    }
-
-    if (fromDate > toDate) {
-      setExportError('"From" date cannot be after "To" date.');
-      return;
-    }
-  }
-
   try {
     const token = localStorage.getItem("token");
     const API_URL = import.meta.env.VITE_API_URL;
 
-const response = await axios.get(`${API_URL}/api/audit-logs/export`, {
-  headers: {
-    Authorization: `Bearer ${token}`,
-  },
-  params: {
-    fromDate: fromDate || filterFromDate || undefined,
-    toDate: toDate || filterToDate || undefined,
-    search: debouncedSearch.trim().length >= 3
-      ? debouncedSearch.trim()
-      : "",
-    date: dateFilter,
-    user: userFilter,
-    module: moduleFilter,
-    status: statusFilter,
-  },
-});
+    const response = await axios.get(`${API_URL}/api/audit-logs/export`, {
+      headers: {
+        Authorization: `Bearer ${token}`,
+      },
+      params: {
+        search: debouncedSearch.trim().length >= 3
+          ? debouncedSearch.trim()
+          : "",
+        date: dateFilter,
+        user: userFilter,
+        module: moduleFilter,
+        status: statusFilter,
+        fromDate: filterFromDate || undefined,
+        toDate: filterToDate || undefined,
+      },
+    });
 
     const exportData = response.data.logs || [];
 
     if (exportData.length === 0) {
-      setExportError("No logs found for the selected filters.");
+      window.alert("No audit logs found for the selected filters.");
       return;
     }
 
@@ -283,14 +243,11 @@ const response = await axios.get(`${API_URL}/api/audit-logs/export`, {
     const workbook = XLSX.utils.book_new();
     XLSX.utils.book_append_sheet(workbook, worksheet, "Audit Logs");
 
-    XLSX.writeFile(
-      workbook,
-      `audit_logs_${fromDate || "all"}_to_${toDate || "all"}.xlsx`
-    );
+    XLSX.writeFile(workbook, "filtered_audit_logs.xlsx");
 
   } catch (error) {
     console.error("Export failed:", error);
-    setExportError("Failed to export audit logs.");
+    window.alert("Failed to export audit logs. Please try again.");
   }
 };
   // ──────────────────────────────────────────────────────────────────
@@ -409,7 +366,7 @@ const response = await axios.get(`${API_URL}/api/audit-logs/export`, {
         <Button
           variant="outlined"
           startIcon={<Download />}
-        onClick={handleExport}
+        onClick={handleConfirmExport}
           sx={{
             textTransform: "none",
             fontWeight: 600,

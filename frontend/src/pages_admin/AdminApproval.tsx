@@ -78,6 +78,11 @@ const AdminApproval = () => {
 
   const [brokerRows, setBrokerRows] = useState<AdminRow[]>([]);
   const [brokerSearch, setBrokerSearch] = useState("");
+  const [raError, setRaError] = useState("");
+const [brokerError, setBrokerError] = useState("");
+
+const [raRetry, setRaRetry] = useState(0);
+const [brokerRetry, setBrokerRetry] = useState(0);
   const [selectedBroker, setSelectedBroker] = useState<AdminRow | null>(null);
   const [brokerFilter, setBrokerFilter] = useState<AdminFilterValue>("All");
   const [brokerPage, setBrokerPage] = useState(1);
@@ -87,6 +92,7 @@ const AdminApproval = () => {
   /* ================= LOAD RA DATA ================= */
   useEffect(() => {
     const load = async () => {
+      setRaError("");
       try {
         const token = localStorage.getItem("token");
 
@@ -100,18 +106,17 @@ const AdminApproval = () => {
         );
 
         if (!response.ok) {
-          const errBody = await response.json();
-          console.error("Error response:", errBody);
-          return;
-        }
+        const errBody = await response.json().catch(() => ({}));
+        throw new Error(errBody.message || "Failed to load RA approval list.");
+      }
+
 
         const data = await response.json();
         console.log("RA Data fetched:", data);
 
         if (!Array.isArray(data)) {
-          console.error("Expected array but got:", data);
-          return;
-        }
+        throw new Error("Invalid RA response received from the server.");
+      }
 
         const formatted: AdminRow[] = data.map((item: any) => ({
   id: String(item.id),
@@ -138,16 +143,24 @@ user_id: item.user_id ? String(item.user_id) : "",
 
         setRows(formatted);
       } catch (error) {
-        console.error("Failed to load RA data:", error);
-      }
+      console.error("Failed to load RA data:", error);
+      setRaError(
+  error instanceof TypeError
+    ? "Failed to fetch"
+    : error instanceof Error
+      ? error.message
+      : "Unable to load RA approval list."
+);
+    }
     };
 
     load();
-  }, []);
+  }, [raRetry]);
 
   /* ================= LOAD BROKER DATA ================= */
   useEffect(() => {
     const load = async () => {
+      setBrokerError("");
       try {
         const token = localStorage.getItem("token");
 
@@ -161,17 +174,15 @@ user_id: item.user_id ? String(item.user_id) : "",
         );
 
         if (!response.ok) {
-          const errBody = await response.json();
-          console.error("Error response:", errBody);
-          return;
-        }
+        const errBody = await response.json().catch(() => ({}));
+        throw new Error(errBody.message || "Failed to load Broker approval list.");
+      }
 
-        const data = await response.json();
+      const data = await response.json();
 
-        if (!Array.isArray(data)) {
-          console.error("Expected array but got:", data);
-          return;
-        }
+      if (!Array.isArray(data)) {
+        throw new Error("Invalid Broker response received from the server.");
+      }
 
         const formatted: AdminRow[] = data.map((item: any) => ({
   id: String(item.id),
@@ -203,12 +214,19 @@ user_id: item.user_id ? String(item.user_id) : "",
 }));
         setBrokerRows(formatted); // ✅ correct state setter
       } catch (error) {
-        console.error("Failed to load broker data:", error);
-      }
+      console.error("Failed to load broker data:", error);
+      setBrokerError(
+        error instanceof TypeError
+          ? "Failed to fetch"
+          : error instanceof Error
+            ? error.message
+            : "Unable to load Broker approval list."
+      );
+    }
     };
 
     load();
-  }, []);
+  }, [brokerRetry]);
 
 useEffect(() => {
   setPage(1);
@@ -521,7 +539,7 @@ const handleSuspend = async (
 
           <TableBody>
 
-            {paginatedRows.map((row) => (
+            {!raError && paginatedRows.map((row) => (
 
               <TableRow key={row.id || Math.random()}>
 
@@ -566,13 +584,29 @@ const handleSuspend = async (
               </TableRow>
             ))}
 
-            {filteredRows.length === 0 && (
-              <TableRow>
-                <TableCell colSpan={5} align="center">
-                  No matching results
-                </TableCell>
-              </TableRow>
-            )}
+           {raError ? (
+  <TableRow>
+    <TableCell colSpan={5} align="center">
+      <Alert severity="error" sx={{ mb: 1 }}>
+        {raError}
+      </Alert>
+
+      <Button
+        variant="outlined"
+        size="small"
+        onClick={() => setRaRetry((prev) => prev + 1)}
+      >
+        Retry
+      </Button>
+    </TableCell>
+  </TableRow>
+) : filteredRows.length === 0 ? (
+  <TableRow>
+    <TableCell colSpan={5} align="center">
+      No matching results
+    </TableCell>
+  </TableRow>
+) : null}
 
           </TableBody>
 
@@ -791,7 +825,7 @@ const handleSuspend = async (
               </TableRow>
             </TableHead>
             <TableBody>
-{filteredBrokerRows.map((broker) => (
+{!brokerError && filteredBrokerRows.map((broker) => (
                   <TableRow key={broker.id}>
                     <TableCell>{broker.name}</TableCell>
                     <TableCell>{broker.phone}</TableCell>
@@ -819,6 +853,29 @@ const handleSuspend = async (
                     </TableCell>
                   </TableRow>
                 ))}
+                {brokerError ? (
+  <TableRow>
+    <TableCell colSpan={5} align="center">
+      <Alert severity="error" sx={{ mb: 1 }}>
+        {brokerError}
+      </Alert>
+
+      <Button
+        variant="outlined"
+        size="small"
+        onClick={() => setBrokerRetry((prev) => prev + 1)}
+      >
+        Retry
+      </Button>
+    </TableCell>
+  </TableRow>
+) : filteredBrokerRows.length === 0 ? (
+  <TableRow>
+    <TableCell colSpan={5} align="center">
+      No matching brokers found
+    </TableCell>
+  </TableRow>
+) : null}
             </TableBody>
           </Table>
         </TableContainer>

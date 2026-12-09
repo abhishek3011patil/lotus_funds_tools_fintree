@@ -6,6 +6,9 @@ import {
 } from "@mui/material";
 import type { ChipProps } from "@mui/material";
 import AdminPageShell from "../components/admin/AdminPageShell";
+import InputAdornment from "@mui/material/InputAdornment";
+import IconButton from "@mui/material/IconButton";
+import ClearIcon from "@mui/icons-material/Clear";
 
 type View = "payments" | "subscriptions";
 type Summary = { paymentOrders: number; paidOrders: number; subscriptions: number; activeSubscriptions: number };
@@ -126,11 +129,36 @@ const AdminBillingReview = () => {
               <Tab value="payments" label="Payments" />
               <Tab value="subscriptions" label="Subscriptions" />
             </Tabs>
-            <Stack direction="row" spacing={1} sx={{ pb: 1 }}>
-              <TextField size="small" label="Search records" value={searchInput}
-                onChange={(event) => setSearchInput(event.target.value)} inputProps={{ maxLength: 100 }} />
-              <Button variant="outlined" onClick={() => setRefresh((value) => value + 1)}>Refresh</Button>
-            </Stack>
+           <Stack direction="row" spacing={1} sx={{ pb: 1 }}>
+  <TextField
+    size="small"
+    label="Search records"
+    value={searchInput}
+    onChange={(event) => setSearchInput(event.target.value)}
+    inputProps={{ maxLength: 100 }}
+    InputProps={{
+      endAdornment: searchInput.length > 0 && (
+        <InputAdornment position="end">
+          <IconButton
+            size="small"
+            aria-label="Clear search"
+            onClick={() => {
+              setSearchInput("");
+              setSearch("");
+              setPage(0);
+            }}
+            edge="end"
+          >
+            <ClearIcon fontSize="small" />
+          </IconButton>
+        </InputAdornment>
+      ),
+    }}
+  />
+  <Button variant="outlined" onClick={() => setRefresh((value) => value + 1)}>
+    Refresh
+  </Button>
+</Stack>
           </Box>
           {error && <Alert severity="error" sx={{ m: 2 }}>{error}</Alert>}
           {loading ? (

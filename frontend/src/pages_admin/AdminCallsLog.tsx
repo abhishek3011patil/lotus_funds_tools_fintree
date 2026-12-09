@@ -189,19 +189,21 @@ const renderDetailValue = (
     backgroundColor: "#FAFAFC",
   };
 
-  const labelStyle = {
-    fontSize: "11px",
-    color: "#777",
-    fontWeight: 600,
-    mb: 0.3,
-  };
+const labelStyle = {
+  fontSize: "13px",
+  color: "#64748B",
+  fontWeight: 600,
+  mb: 0.5,
+};
 
-  const valueStyle = {
-    fontSize: "13px",
-    color: "#222",
-    fontWeight: 500,
-    wordBreak: "break-word" as const,
-  };
+const valueStyle = {
+  fontSize: "15px",
+  color: "#1E293B",
+  fontWeight: 500,
+  lineHeight: 1.6,
+  wordBreak: "break-word" as const,
+  overflowWrap: "anywhere" as const,
+};
 
   const formatFileSize = (bytes: any) => {
     const size = Number(bytes);
@@ -1270,6 +1272,7 @@ const exportCurrentPage = () => {
                 <MenuItem value="ALL">All Statuses</MenuItem>
                 <MenuItem value="DRAFT">Draft</MenuItem>
                 <MenuItem value="PUBLISHED">Published</MenuItem>
+                <MenuItem value="CLOSED">Closed</MenuItem>
               </TextField>
 
               {/* Version Filter */}
@@ -1309,126 +1312,233 @@ const exportCurrentPage = () => {
           </DialogActions>
         </Dialog>
                 {/* Complete Research Call Details Dialog */}
-        <Dialog
-          open={detailsDialogOpen}
-          onClose={() => setDetailsDialogOpen(false)}
-          fullWidth
-          maxWidth="md"
-        >
-          <DialogTitle
-            sx={{
-              fontWeight: 600,
-              borderBottom: "1px solid #E9E9EE",
-            }}
-          >
-            Research Call Details
-
-            <Typography
-              variant="body2"
-              color="text.secondary"
-              sx={{ mt: 0.5 }}
-            >
-              Complete information submitted by the Research Analyst.
-            </Typography>
-          </DialogTitle>
-
-          <DialogContent dividers>
-            {selectedCall && (
-              <Box
-                sx={{
-                  display: "grid",
-                  gridTemplateColumns: {
-                    xs: "1fr",
-                    sm: "repeat(2, minmax(0, 1fr))",
-                  },
-                  gap: 2,
-                  py: 1,
-                }}
-              >
-               
-{Object.entries(selectedCall)
-.filter(
-  ([key]) =>
-    ![
-      "attachments",
-      "audience_mode",
-      "audience_groups_snapshot",
-      "audience_recipient_snapshot",
-      "risk_reward_ratio",
-      "lot_size",
-      "message_template_snapshot",
-      "file_url",
-    ].includes(key)
-)
-  .concat(
-    [
-      "attachments",
-      "audience_mode",
-      "audience_groups_snapshot",
-      "audience_recipient_snapshot",
-      "risk_reward_ratio",
-      "lot_size",
-    ]
-      .filter((key) =>
-        Object.prototype.hasOwnProperty.call(selectedCall, key)
-      )
-      .map((key) => [key, selectedCall[key]] as [string, any])
-  )
-  .map(([key, value]) => (
+<Dialog
+  open={detailsDialogOpen}
+  onClose={() => setDetailsDialogOpen(false)}
+  fullWidth
+  maxWidth="md"
+  fullScreen={false}
+  PaperProps={{
+    sx: {
+      width: { xs: "100%", sm: "95%", md: "850px" },
+      maxWidth: { xs: "100%", sm: "850px" },
+      height: { xs: "92%", sm: "auto" },
+      maxHeight: { xs: "92%", sm: "90vh" },
+      m: { xs: 0, sm: 2 },
+      mt: { xs: "auto", sm: 2 },
+      mb: { xs: 0, sm: 2 },
+      borderRadius: { xs: "20px 20px 0 0", sm: "14px" },
+      display: "flex",
+      flexDirection: "column",
+      overflow: "hidden",
+    },
+  }}
+  sx={{
+    "& .MuiBackdrop-root": {
+      backgroundColor: "rgba(15, 23, 42, 0.55)",
+    },
+    "& .MuiDialog-container": {
+      alignItems: { xs: "flex-end", sm: "center" },
+    },
+  }}
+>
+  <DialogTitle
+    sx={{
+      px: { xs: 2, sm: 3 },
+      py: 2,
+      borderBottom: "1px solid #E9E9EE",
+      flexShrink: 0,
+      backgroundColor: "#FFFFFF",
+    }}
+  >
     <Box
-      key={key}
-      sx={{
-        p: 1.5,
-        border: "1px solid #E9E9EE",
-        borderRadius: 1.5,
-        minWidth: 0,
-        gridColumn: {
-          xs: "span 1",
-          sm:
-            typeof value === "object" && value !== null
-              ? "span 2"
-              : "span 1",
-        },
-      }}
+      display="flex"
+      justifyContent="space-between"
+      alignItems="center"
     >
-      <Typography
-        variant="caption"
-        color="text.secondary"
-        fontWeight={600}
-        sx={{
-          display: "block",
-          mb: 0.7,
-          textTransform: "uppercase",
-        }}
-      >
-        {formatFieldLabel(key)}
-      </Typography>
+      <Box>
+        <Typography
+          sx={{
+            fontSize: { xs: "18px", sm: "20px" },
+            fontWeight: 700,
+            color: "#1E293B",
+          }}
+        >
+          Research Call Details
+        </Typography>
 
+        <Typography
+          sx={{
+            mt: 0.5,
+            fontSize: { xs: "12px", sm: "13px" },
+            color: "#64748B",
+          }}
+        >
+          Complete information submitted by the Research Analyst.
+        </Typography>
+      </Box>
+
+      <IconButton
+        onClick={() => setDetailsDialogOpen(false)}
+        size="small"
+        sx={{ color: "#64748B" }}
+      >
+        <CloseIcon />
+      </IconButton>
+    </Box>
+  </DialogTitle>
+
+  <DialogContent
+    dividers
+    sx={{
+      px: { xs: 2, sm: 3 },
+      py: 2,
+      overflowY: "auto",
+      flex: 1,
+      backgroundColor: "#FAFBFD",
+      "&::-webkit-scrollbar": {
+        width: "5px",
+      },
+      "&::-webkit-scrollbar-thumb": {
+        backgroundColor: "#CBD5E1",
+        borderRadius: "10px",
+      },
+    }}
+  >
+    {selectedCall && (
       <Box
         sx={{
-          color: "#334155",
-          fontWeight: 500,
-          wordBreak: "break-word",
+          display: "grid",
+          gridTemplateColumns: {
+            xs: "1fr",
+            sm: "repeat(2, minmax(0, 1fr))",
+          },
+          gap: { xs: 1.5, sm: 2 },
+          py: 0.5,
         }}
       >
-        {renderDetailValue(value, key)}
-      </Box>
-    </Box>
-  ))}
-
-              </Box>
-            )}
-          </DialogContent>
-
-          <DialogActions sx={{ p: 2 }}>
-            <Button
-              variant="outlined"
-              onClick={() => setDetailsDialogOpen(false)}
+        {Object.entries(selectedCall)
+          .filter(
+            ([key]) =>
+              ![
+                "attachments",
+                "audience_mode",
+                "audience_groups_snapshot",
+                "audience_recipient_snapshot",
+                "risk_reward_ratio",
+                "lot_size",
+                "message_template_snapshot",
+                "file_url",
+              ].includes(key)
+          )
+          .concat(
+            [
+              "attachments",
+              "audience_mode",
+              "audience_groups_snapshot",
+              "audience_recipient_snapshot",
+              "risk_reward_ratio",
+              "lot_size",
+            ]
+              .filter((key) =>
+                Object.prototype.hasOwnProperty.call(
+                  selectedCall,
+                  key
+                )
+              )
+              .map((key) => [key, selectedCall[key]] as [string, any])
+          )
+          .map(([key, value]) => (
+            <Box
+              key={key}
+              sx={{
+                p: { xs: 2, sm: 1.5 },
+                border: "1px solid #E2E8F0",
+                borderRadius: "12px",
+                minWidth: 0,
+                backgroundColor: "#FFFFFF",
+                gridColumn: {
+                  xs: "span 1",
+                  sm:
+                    typeof value === "object" && value !== null
+                      ? "span 2"
+                      : "span 1",
+                },
+              }}
             >
-              Close
-            </Button>
-          </DialogActions>
-        </Dialog>
+              <Typography
+                sx={{
+                  display: "block",
+                  mb: 1,
+                  fontSize: { xs: "12px", sm: "11px" },
+                  fontWeight: 700,
+                  color: "#64748B",
+                  textTransform: "uppercase",
+                  letterSpacing: "0.4px",
+                }}
+              >
+                {formatFieldLabel(key)}
+              </Typography>
+
+              <Box
+                sx={{
+                  color: "#1E293B",
+                  fontSize: { xs: "15px", sm: "13px" },
+                  lineHeight: 1.7,
+                  fontWeight: 500,
+                  wordBreak: "break-word",
+                  overflowWrap: "anywhere",
+                  "& a": {
+                    fontSize: "inherit",
+                  },
+                }}
+              >
+                {renderDetailValue(value, key)}
+              </Box>
+            </Box>
+          ))}
+      </Box>
+    )}
+  </DialogContent>
+
+  <DialogActions
+    sx={{
+      px: { xs: 2, sm: 3 },
+      py: 1.5,
+      borderTop: "1px solid #E9E9EE",
+      backgroundColor: "#FFFFFF",
+      flexShrink: 0,
+    }}
+  >
+    <Button
+      fullWidth
+      variant="contained"
+      onClick={() => setDetailsDialogOpen(false)}
+      sx={{
+        display: { xs: "flex", sm: "none" },
+        backgroundColor: "#315BFF",
+        borderRadius: "10px",
+        py: 1.2,
+        fontWeight: 600,
+        textTransform: "none",
+      }}
+    >
+      Close
+    </Button>
+
+    <Button
+      variant="outlined"
+      onClick={() => setDetailsDialogOpen(false)}
+      sx={{
+        display: { xs: "none", sm: "inline-flex" },
+        textTransform: "none",
+      }}
+    >
+      Close
+    </Button>
+  </DialogActions>
+</Dialog>
+
 
         {/* Pagination */}
         {filteredCalls.length > 0 && (
