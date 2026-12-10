@@ -1,5 +1,5 @@
 
-import React, { useState, useEffect } from "react";
+import React, { useState, useEffect, useCallback } from "react";
 import {
   Box,
   Typography,
@@ -30,6 +30,7 @@ import * as XLSX from "xlsx";
 import FilterListIcon from "@mui/icons-material/FilterList";
 import VisibilityIcon from "@mui/icons-material/Visibility";
 import CloseIcon from "@mui/icons-material/Close";
+import { apiUrl, getApiBaseUrl } from "../utils/apiUrl";
 
 interface ResearchCall {
   id: string;
@@ -47,22 +48,34 @@ interface ResearchCall {
   [key: string]: any;
 }
 
-// Supports VITE_API_URL with or without /api
-const API_BASE_URL = (
-  import.meta.env.VITE_API_URL ||
-  (import.meta.env.DEV ? "http://localhost:3000" : window.location.origin)
-).replace(/\/+$/, "");
+const API_BASE_URL = getApiBaseUrl();
+const API_URL = apiUrl("/api/admin/calls-log");
 
-const API_URL = `${
-  API_BASE_URL.endsWith("/api") ? API_BASE_URL : `${API_BASE_URL}/api`
-}/admin/calls-log`;
+const getTrustedAttachmentUrl = (fileUrl: string) => {
+  try {
+    const candidate = new URL(fileUrl, `${API_BASE_URL}/`);
+    const apiOrigin = new URL(API_BASE_URL, window.location.origin).origin;
+    if (
+      candidate.origin !== apiOrigin ||
+      !candidate.pathname.startsWith("/uploads/") ||
+      candidate.username ||
+      candidate.password
+    ) return "";
+    return candidate.toString();
+  } catch {
+    return "";
+  }
+};
 
 const AdminCallsLog: React.FC = () => {
   const [calls, setCalls] = useState<ResearchCall[]>([]);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
+  const [totalCalls, setTotalCalls] = useState(0);
+  const [analysts, setAnalysts] = useState<Array<{ id: string; name: string }>>([]);
 
   const [search, setSearch] = useState("");
+  const [debouncedSearch, setDebouncedSearch] = useState("");
   const [raFilter, setRaFilter] = useState("ALL");
   const [statusFilter, setStatusFilter] = useState("ALL");
   const [versionFilter, setVersionFilter] = useState("ALL");
@@ -97,6 +110,13 @@ const handleOpenAttachment = async (fileUrl: string) => {
   }
 
   try {
+    const trustedUrl = getTrustedAttachmentUrl(fileUrl);
+    if (!trustedUrl) {
+      popup.close();
+      alert("This attachment is not hosted in Fintree file storage.");
+      return;
+    }
+
     const token = localStorage.getItem("token");
 
     if (!token) {
@@ -105,7 +125,7 @@ const handleOpenAttachment = async (fileUrl: string) => {
       return;
     }
 
-    const response = await fetch(fileUrl, {
+    const response = await fetch(trustedUrl, {
       headers: {
         Authorization: `Bearer ${token}`,
       },
@@ -249,19 +269,10 @@ const valueStyle = {
             "MimeType"
           );
 
-          // Use backend URL for uploaded files
-          const backendBase =
-            import.meta.env.VITE_API_URL || window.location.origin;
-
-          let attachmentUrl = "";
-
-          if (typeof fileUrl === "string" && fileUrl.trim()) {
-            try {
-              attachmentUrl = new URL(fileUrl, backendBase).toString();
-            } catch {
-              attachmentUrl = "";
-            }
-          }
+          const attachmentUrl =
+            typeof fileUrl === "string" && fileUrl.trim()
+              ? getTrustedAttachmentUrl(fileUrl)
+              : "";
 
           return (
             <Box key={file.id || index} sx={cardStyle}>
@@ -480,7 +491,7 @@ const valueStyle = {
 
     const fileName = fileUrl.split(/[\\/]/).pop() || "Attachment";
 
-    const backendUrl = API_BASE_URL.replace(/\/api\/?$/, "");
+    const backendUrl = API_BASE_URL;
 
     const attachmentUrl = fileUrl.startsWith("http")
       ? fileUrl
@@ -535,14 +546,29 @@ const valueStyle = {
 
   const rowsPerPage = 10;
 
-  // Fetch research calls from backend
-  const fetchCalls = async () => {
+  useEffect(() => {
+    const timer = window.setTimeout(() => setDebouncedSearch(search.trim()), 350);
+    return () => window.clearTimeout(timer);
+  }, [search]);
+
+  // Fetch one filtered page from the backend.
+  const fetchCalls = useCallback(async (signal?: AbortSignal) => {
     setLoading(true);
     setError("");
 
     try {
-      const response = await fetch(API_URL, {
+      const params = new URLSearchParams({
+        page: String(page),
+        limit: String(rowsPerPage),
+      });
+      if (debouncedSearch) params.set("search", debouncedSearch);
+      if (raFilter !== "ALL") params.set("raUserId", raFilter);
+      if (statusFilter !== "ALL") params.set("status", statusFilter);
+      if (versionFilter !== "ALL") params.set("versionType", versionFilter);
+
+      const response = await fetch(`${API_URL}?${params.toString()}`, {
         method: "GET",
+        signal,
         headers: {
           Authorization: `Bearer ${localStorage.getItem("token")}`,
           "Content-Type": "application/json",
@@ -556,69 +582,54 @@ const valueStyle = {
       }
 
       setCalls(result.calls || []);
-      setPage(1);
+      setTotalCalls(Number(result.total || 0));
+      setAnalysts(Array.isArray(result.analysts) ? result.analysts : []);
     } catch (error) {
+      if (error instanceof DOMException && error.name === "AbortError") return;
       console.error("Error fetching research calls:", error);
       setError("Unable to load research calls. Please try again.");
     } finally {
-      setLoading(false);
+      if (!signal?.aborted) setLoading(false);
     }
-  };
+  }, [page, rowsPerPage, debouncedSearch, raFilter, statusFilter, versionFilter]);
 
   useEffect(() => {
-    fetchCalls();
-  }, []);
+    const controller = new AbortController();
+    void fetchCalls(controller.signal);
+    return () => controller.abort();
+  }, [fetchCalls]);
 
-  // Filter research calls
+  const totalPages = Math.ceil(totalCalls / rowsPerPage);
+  const paginatedCalls = calls;
 
-// Filter and search research calls across all fields
-const filteredCalls = calls.filter((call) => {
-  const searchText = search.toLowerCase().trim();
+  // Export all records matching the active backend filters.
+const exportCurrentPage = async () => {
+  if (totalCalls === 0) {
+    alert("No research calls available to export.");
+    return;
+  }
 
-  // Search through all fields, including nested objects and arrays
-  const matchesSearch =
-    !searchText ||
-    Object.values(call).some((value) => {
-      const searchableValue =
-        typeof value === "string"
-          ? value
-          : JSON.stringify(value ?? "");
-
-      return searchableValue.toLowerCase().includes(searchText);
+  let exportCalls: ResearchCall[];
+  try {
+    const params = new URLSearchParams({ export: "true" });
+    if (debouncedSearch) params.set("search", debouncedSearch);
+    if (raFilter !== "ALL") params.set("raUserId", raFilter);
+    if (statusFilter !== "ALL") params.set("status", statusFilter);
+    if (versionFilter !== "ALL") params.set("versionType", versionFilter);
+    const response = await fetch(`${API_URL}?${params.toString()}`, {
+      headers: { Authorization: `Bearer ${localStorage.getItem("token")}` },
     });
-
-  const matchesRA =
-    raFilter === "ALL" || call.ra_name === raFilter;
-
-  const matchesStatus =
-    statusFilter === "ALL" ||
-    call.status?.toUpperCase() === statusFilter;
-
-  const matchesVersion =
-    versionFilter === "ALL" ||
-    call.version_type?.toUpperCase() === versionFilter;
-
-  return (
-    matchesSearch &&
-    matchesRA &&
-    matchesStatus &&
-    matchesVersion
-  );
-});
-
-
-  const totalPages = Math.ceil(filteredCalls.length / rowsPerPage);
-
-  const paginatedCalls = filteredCalls.slice(
-    (page - 1) * rowsPerPage,
-    page * rowsPerPage
-  );
-
-  // Export current page to Excel
-
-// Export all filtered research call details to Excel
-const exportCurrentPage = () => {
-  if (filteredCalls.length === 0) {
+    const result = await response.json();
+    if (!response.ok || !result.success) {
+      throw new Error(result.message || "Failed to export research calls");
+    }
+    exportCalls = Array.isArray(result.calls) ? result.calls : [];
+  } catch (error) {
+    console.error("Error exporting research calls:", error);
+    alert("Unable to export research calls. Please try again.");
+    return;
+  }
+  if (!exportCalls.length) {
     alert("No research calls available to export.");
     return;
   }
@@ -681,7 +692,7 @@ const exportCurrentPage = () => {
     return result;
   };
 
-  const excelData = filteredCalls.map((call, index) => ({
+  const excelData = exportCalls.map((call, index) => ({
     "SR. NO.": index + 1,
     ...flattenObject(call),
   }));
@@ -771,9 +782,7 @@ const exportCurrentPage = () => {
     setPage(1);
   };
 
-  const analystNames = [
-    ...new Set(calls.map((call) => call.ra_name).filter(Boolean)),
-  ].sort();
+  const analystsForFilter = analysts;
 
   return (
     <Box sx={{ mt: 1, width: "100%", minWidth: 0 }}>
@@ -910,7 +919,7 @@ const exportCurrentPage = () => {
             </Typography>
 
             <Typography variant="body2" color="text.secondary">
-              Showing {paginatedCalls.length} of {filteredCalls.length} entries
+              Showing {paginatedCalls.length} of {totalCalls} entries
             </Typography>
              </Box> 
           </Box>
@@ -989,7 +998,7 @@ const exportCurrentPage = () => {
               {error}
             </Typography>
 
-            <Button size="small" onClick={fetchCalls} sx={{ mt: 1 }}>
+            <Button size="small" onClick={() => void fetchCalls()} sx={{ mt: 1 }}>
               Retry
             </Button>
           </TableCell>
@@ -1250,9 +1259,9 @@ const exportCurrentPage = () => {
               >
                 <MenuItem value="ALL">All Analysts</MenuItem>
 
-                {analystNames.map((name) => (
-                  <MenuItem key={name} value={name}>
-                    {name}
+                {analystsForFilter.map((analyst) => (
+                  <MenuItem key={analyst.id} value={analyst.id}>
+                    {analyst.name}
                   </MenuItem>
                 ))}
               </TextField>
@@ -1541,7 +1550,7 @@ const exportCurrentPage = () => {
 
 
         {/* Pagination */}
-        {filteredCalls.length > 0 && (
+        {totalCalls > 0 && (
           <Box
             display="flex"
             justifyContent={{ xs: "center", sm: "flex-end" }}

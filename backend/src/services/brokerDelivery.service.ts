@@ -40,7 +40,8 @@ export const sendTelegramToOwnerParticipants = async (
   const session = ownerResult.rows[0]?.telegram_session;
   const participants = participantsResult.rows;
   if (!session || participants.length === 0) return { queued: 0 };
-  const media = tracking ? await loadResearchCallMedia(tracking.researchCallId, db) : [];
+  const media = tracking && tracking.eventType !== "RESEARCH_CALL_EXITED"
+    ? await loadResearchCallMedia(tracking.researchCallId, db) : [];
 
   const trackedParticipants = await Promise.all(participants.map(async participant => {
     if (!tracking || !participant.broker_client_id) return { ...participant, deliveryId: null };

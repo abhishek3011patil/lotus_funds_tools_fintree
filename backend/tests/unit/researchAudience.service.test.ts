@@ -30,7 +30,7 @@ describe("research audience", () => {
       groupIds: [groupA],
       db: { query } as never,
     });
-    expect(result.selectedGroups).toEqual([{ id: groupA, name: "Priority" }]);
+    expect(result.selectedGroups).toEqual([{ id: groupA, name: "Priority", customDisclaimer: null }]);
     expect(result.recipients).toEqual([
       { type: "CLIENT", id: clientA, name: "Client One" },
       { type: "BROKER", id: brokerA, name: "Broker One" },
@@ -45,5 +45,19 @@ describe("research audience", () => {
   it("rejects missing or empty selected groups", async () => {
     await expect(resolveResearchAudience({ raUserId: "ra-user", mode: "GROUPS", groupIds: [], db: { query: vi.fn() } as never }))
       .rejects.toThrow("Select at least one audience group");
+  });
+
+  it("allows an empty owned group for a draft while publishing still requires recipients", async () => {
+    const query = vi.fn()
+      .mockResolvedValueOnce({ rows: [{ id: groupA, name: "Future clients" }] })
+      .mockResolvedValue({ rows: [] });
+    const input = { raUserId: "ra-user", mode: "GROUPS" as const, groupIds: [groupA], db: { query } as never };
+    await expect(resolveResearchAudience({ ...input, allowEmptyRecipients: true }))
+      .resolves.toMatchObject({ selectedGroups: [{ id: groupA, name: "Future clients" }], recipients: [] });
+
+    query.mockReset()
+      .mockResolvedValueOnce({ rows: [{ id: groupA, name: "Future clients" }] })
+      .mockResolvedValue({ rows: [] });
+    await expect(resolveResearchAudience(input)).rejects.toThrow("no active recipients");
   });
 });
