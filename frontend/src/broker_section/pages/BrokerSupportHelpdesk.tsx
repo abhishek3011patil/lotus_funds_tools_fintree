@@ -16,6 +16,11 @@ import {
   Snackbar,
   Alert,
 } from "@mui/material";
+import {
+  initializeSupportTickets,
+  getUnreadSupportTicketIds,
+  markSupportTicketsViewed,
+} from "../../utils/supportTicketUpdates";
 
 import CloudUploadOutlinedIcon from "@mui/icons-material/CloudUploadOutlined";
 import AttachFileIcon from "@mui/icons-material/AttachFile";
@@ -28,6 +33,8 @@ interface SupportTicket {
   issue: string;
   priority: "LOW" | "MEDIUM" | "HIGH";
   status: "OPEN" | "IN PROGRESS" | "RESOLVED" | "CLOSED";
+  submittedAt: string;
+  updatedAt: string;
 }
 
 const API_URL = (import.meta.env.VITE_API_URL || "").replace(/\/$/, "");
@@ -42,6 +49,7 @@ const BrokerSupportHelpdesk: React.FC = () => {
   const [attachment, setAttachment] = useState<File | null>(null);
 
   const [tickets, setTickets] = useState<SupportTicket[]>([]);
+  const [unreadTicketIds, setUnreadTicketIds] = useState<string[]>([]);
   const [loadingTickets, setLoadingTickets] = useState(false);
   const [submitting, setSubmitting] = useState(false);
 
@@ -100,19 +108,27 @@ const BrokerSupportHelpdesk: React.FC = () => {
         }
       );
 
-      const responseData = response.data?.data || [];
+const responseData = response.data?.data || [];
 
-      const formattedTickets: SupportTicket[] = responseData.map(
-        (ticket: any) => ({
-          id: ticket.id,
-          ticketId: ticket.ticketId,
-          issue: ticket.complaint,
-          priority: ticket.priority,
-          status: ticket.status,
-        })
-      );
+const formattedTickets: SupportTicket[] = responseData.map(
+  (ticket: any) => ({
+    id: ticket.id,
+    ticketId: ticket.ticketId,
+    issue: ticket.complaint,
+    priority: ticket.priority,
+    status: ticket.status,
+    submittedAt: ticket.submittedAt,
+    updatedAt: ticket.updatedAt,
+  })
+);
 
-      setTickets(formattedTickets);
+initializeSupportTickets(formattedTickets);
+
+setTickets(formattedTickets);
+
+setUnreadTicketIds(
+  getUnreadSupportTicketIds(formattedTickets)
+);
     } catch (error: any) {
       console.error("Fetch support tickets error:", error);
 
@@ -127,9 +143,43 @@ const BrokerSupportHelpdesk: React.FC = () => {
   };
 
   // Fetch tickets when the page opens
-  useEffect(() => {
-    fetchMyTickets();
-  }, []);
+// Fetch tickets when page opens and refresh every 10 seconds
+useEffect(() => {
+  void fetchMyTickets();
+
+  const intervalId = window.setInterval(() => {
+    void fetchMyTickets();
+  }, 10000);
+
+  const handleUpdate = () => {
+    void fetchMyTickets();
+  };
+
+  window.addEventListener(
+    "support-ticket-updates-changed",
+    handleUpdate
+  );
+
+  return () => {
+    window.clearInterval(intervalId);
+
+    window.removeEventListener(
+      "support-ticket-updates-changed",
+      handleUpdate
+    );
+  };
+}, []);
+
+// Mark updated ticket as read when clicked
+const handleTicketClick = (ticket: SupportTicket) => {
+  if (!unreadTicketIds.includes(ticket.ticketId)) return;
+
+  markSupportTicketsViewed([ticket]);
+
+  setUnreadTicketIds((previous) =>
+    previous.filter((id) => id !== ticket.ticketId)
+  );
+};
 
   // --------------------------------------------------
   // FILE VALIDATION
@@ -761,58 +811,91 @@ const BrokerSupportHelpdesk: React.FC = () => {
                 No support tickets submitted yet.
               </Typography>
             ) : (
-              tickets.map((ticket) => (
-                <Box
-                  key={ticket.id}
-                  sx={{
-                    display: "grid",
-                    gridTemplateColumns: "0.8fr 1.8fr 0.9fr 1.1fr",
-                    gap: 0.5,
-                    alignItems: "center",
-                    p: 1.2,
-                    borderTop: "1px solid #E2E8F0",
-                  }}
-                >
-                  <Typography sx={{ fontSize: 12, fontWeight: 600 }}>
-                    {ticket.ticketId}
-                  </Typography>
+tickets.map((ticket) => {
+  const isUnread = unreadTicketIds.includes(ticket.ticketId);
 
-                  <Typography
-                    title={ticket.issue}
-                    sx={{
-                      fontSize: 11.5,
-                      overflow: "hidden",
-                      whiteSpace: "nowrap",
-                      textOverflow: "ellipsis",
-                    }}
-                  >
-                    {ticket.issue}
-                  </Typography>
+  return (
+    <Box
+      key={ticket.id}
+      onClick={() => handleTicketClick(ticket)}
+      sx={{
+        display: "grid",
+        gridTemplateColumns: "0.8fr 1.8fr 0.9fr 1.1fr",
+        gap: 0.5,
+        alignItems: "center",
+        p: 1.2,
+        borderTop: "1px solid #E2E8F0",
+        backgroundColor: isUnread ? "#EFF6FF" : "#FFFFFF",
+        borderLeft: isUnread
+          ? "4px solid #3B82F6"
+          : "4px solid transparent",
+        cursor: isUnread ? "pointer" : "default",
+        transition: "background-color 0.2s",
+        "&:hover": {
+          backgroundColor: isUnread ? "#DBEAFE" : "#F8FAFC",
+        },
+      }}
+    >
+      {/* TICKET ID + UPDATED LABEL */}
+      <Box>
+        <Typography sx={{ fontSize: 12, fontWeight: 600 }}>
+          {ticket.ticketId}
+        </Typography>
 
-                  <Chip
-                    size="small"
-                    label={ticket.priority}
-                    sx={{
-                      ...getPriorityColor(ticket.priority),
-                      fontSize: 10,
-                      height: 23,
-                      fontWeight: 600,
-                    }}
-                  />
+        {isUnread && (
+          <Typography
+            sx={{
+              fontSize: 9,
+              fontWeight: 700,
+              color: "#2563EB",
+              mt: 0.3,
+            }}
+          >
+            UPDATED
+          </Typography>
+        )}
+      </Box>
 
-                  <Chip
-                    size="small"
-                    label={ticket.status}
-                    sx={{
-                      ...getStatusColor(ticket.status),
-                      fontSize: 9,
-                      height: 23,
-                      fontWeight: 600,
-                    }}
-                  />
-                </Box>
-              ))
-            )}
+      {/* ISSUE NAME */}
+      <Typography
+        title={ticket.issue}
+        sx={{
+          fontSize: 11.5,
+          overflow: "hidden",
+          whiteSpace: "nowrap",
+          textOverflow: "ellipsis",
+        }}
+      >
+        {ticket.issue}
+      </Typography>
+
+      {/* PRIORITY */}
+      <Chip
+        size="small"
+        label={ticket.priority}
+        sx={{
+          ...getPriorityColor(ticket.priority),
+          fontSize: 10,
+          height: 23,
+          fontWeight: 600,
+        }}
+      />
+
+      {/* STATUS */}
+      <Chip
+        size="small"
+        label={ticket.status}
+        sx={{
+          ...getStatusColor(ticket.status),
+          fontSize: 9,
+          height: 23,
+          fontWeight: 600,
+        }}
+      />
+    </Box>
+  );
+})
+                  )}
           </Box>
 
           <Typography

@@ -16,7 +16,11 @@ import {
   useTheme,
   useMediaQuery,
 } from '@mui/material';
-
+import Badge from '@mui/material/Badge';
+import {
+  initializeSupportTickets,
+  getUnreadSupportTicketCount,
+} from "../../utils/supportTicketUpdates";
 import MenuIcon from '@mui/icons-material/Menu';
 import DashboardIcon from '@mui/icons-material/Dashboard';
 import CheckBoxIcon from '@mui/icons-material/CheckBox';
@@ -50,6 +54,7 @@ export const ClientLayout = () => {
   // Detect desktop view vs mobile/tablet view
   const isDesktop = useMediaQuery(theme.breakpoints.up('md'));
   const [mobileOpen, setMobileOpen] = useState(false);
+  const [supportUpdateCount, setSupportUpdateCount] = useState(0);
 
   const username = localStorage.getItem('username') || 'Guest';
   const initial = username.charAt(0).toUpperCase();
@@ -91,10 +96,65 @@ export const ClientLayout = () => {
     } catch (error) {
       console.error('Logout request failed:', error);
     } finally {
-      localStorage.clear();
-      navigate(getLoginRoute(role, ['CLIENT']), { replace: true });
-    }
+  // Preserve read support ticket records during logout
+  const viewedSupportTickets = localStorage.getItem(
+    "support_ticket_last_viewed_v2"
+  );
+
+  localStorage.clear();
+
+  if (viewedSupportTickets) {
+    localStorage.setItem(
+      "support_ticket_last_viewed_v2",
+      viewedSupportTickets
+    );
+  }
+
+  navigate(getLoginRoute(role, ['CLIENT']), { replace: true });
+}
   };
+
+const fetchSupportUpdates = async () => {
+  try {
+    const response = await api.get("/support/my-requests");
+
+    if (response.data?.success) {
+      const tickets = response.data.data || [];
+
+      initializeSupportTickets(tickets);
+
+      const unreadCount = getUnreadSupportTicketCount(tickets);
+      setSupportUpdateCount(unreadCount);
+    }
+  } catch (error) {
+    console.error("Support update count error:", error);
+  }
+};
+
+useEffect(() => {
+  void fetchSupportUpdates();
+
+  const interval = setInterval(() => {
+    void fetchSupportUpdates();
+  }, 10000);
+
+  const handleUpdateChange = () => {
+    void fetchSupportUpdates();
+  };
+
+  window.addEventListener(
+    "support-ticket-updates-changed",
+    handleUpdateChange
+  );
+
+  return () => {
+    clearInterval(interval);
+    window.removeEventListener(
+      "support-ticket-updates-changed",
+      handleUpdateChange
+    );
+  };
+}, []);
 
   // Reusable Sidebar Content (Drawer inner components)
   const drawerContent = (
@@ -133,41 +193,74 @@ export const ClientLayout = () => {
 
             return (
               <ListItem key={item.name} disablePadding sx={{ mb: 0.8 }}>
-                <ListItemButton
-                  component={NavLink}
-                  to={item.path}
-                  onClick={() => {
-                    if (!isDesktop) setMobileOpen(false); // Close drawer on navigation in mobile
-                  }}
-                  sx={{
-                    borderRadius: '24px',
-                    backgroundColor: isActive ? '#D8DEFF' : 'transparent',
-                    color: isActive ? '#1E1B4B' : '#FFFFFF',
-                    '&:hover': {
-                      backgroundColor: isActive
-                        ? '#D8DEFF'
-                        : 'rgba(255, 255, 255, 0.12)',
-                    },
-                    px: 2,
-                    py: 1,
-                  }}
-                >
-                  <ListItemIcon
-                    sx={{
-                      color: isActive ? '#1E1B4B' : '#FFFFFF',
-                      minWidth: 36,
-                    }}
-                  >
-                    <Icon sx={{ fontSize: '1.2rem' }} />
-                  </ListItemIcon>
-                  <ListItemText
-                    primary={item.name}
-                    primaryTypographyProps={{
-                      fontSize: '13.5px',
-                      fontWeight: isActive ? 700 : 500,
-                    }}
-                  />
-                </ListItemButton>
+              
+<ListItemButton
+  component={NavLink}
+  to={item.path}
+  onClick={() => {
+    if (!isDesktop) {
+      setMobileOpen(false);
+    }
+  }}
+  sx={{
+    borderRadius: '24px',
+    backgroundColor: isActive ? '#D8DEFF' : 'transparent',
+    color: isActive ? '#1E1B4B' : '#FFFFFF',
+    '&:hover': {
+      backgroundColor: isActive
+        ? '#D8DEFF'
+        : 'rgba(255, 255, 255, 0.12)',
+    },
+    px: 2,
+    py: 1,
+  }}
+>
+  <ListItemIcon
+    sx={{
+      color: isActive ? '#1E1B4B' : '#FFFFFF',
+      minWidth: 36,
+      overflow: 'visible',
+    }}
+  >
+      {item.name === 'Support Helpdesk' ? (
+      <Badge
+        badgeContent={supportUpdateCount > 99 ? '99+' : supportUpdateCount}
+        color="error"
+        invisible={supportUpdateCount === 0}
+        overlap="circular"
+        anchorOrigin={{
+          vertical: 'top',
+          horizontal: 'right',
+        }}
+        sx={{
+          '& .MuiBadge-badge': {
+            fontSize: '10px',
+            fontWeight: 700,
+            minWidth: 19,
+            height: 19,
+            borderRadius: '50%',
+            right: -5,
+            top: 2,
+            padding: '0 4px',
+          },
+        }}
+      >
+        <Icon sx={{ fontSize: '1.2rem' }} />
+      </Badge>
+    ) : (
+      <Icon sx={{ fontSize: '1.2rem' }} />
+    )}
+  </ListItemIcon>
+
+  <ListItemText
+    primary={item.name}
+    primaryTypographyProps={{
+      fontSize: "13.5px",
+      fontWeight: isActive ? 700 : 500,
+    }}
+  />
+</ListItemButton>
+
               </ListItem>
             );
           })}

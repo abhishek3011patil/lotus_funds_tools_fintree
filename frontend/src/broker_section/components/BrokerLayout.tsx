@@ -17,6 +17,10 @@ import {
   useMediaQuery,
    Badge,
 } from '@mui/material';
+import {
+  initializeSupportTickets,
+  getUnreadSupportTicketCount,
+} from "../../utils/supportTicketUpdates";
 
 import MenuIcon from '@mui/icons-material/Menu';
 import DashboardIcon from '@mui/icons-material/Dashboard';
@@ -58,6 +62,7 @@ export const BrokerLayout = () => {
   const isDesktop = useMediaQuery(theme.breakpoints.up('md'));
   const [mobileOpen, setMobileOpen] = useState(false);
   const [unreadNotificationCount, setUnreadNotificationCount] = useState(0);
+  const [supportUpdateCount, setSupportUpdateCount] = useState(0);
 
 const fetchUnreadNotifications = useCallback(async () => {
   try {
@@ -119,6 +124,48 @@ useEffect(() => {
     };
   }, []);
 
+  useEffect(() => {
+  const loadSupportUpdates = async () => {
+    try {
+      const response = await api.get("/support/my-requests");
+
+      if (response.data?.success) {
+        const tickets = response.data.data || [];
+
+        initializeSupportTickets(tickets);
+
+        setSupportUpdateCount(
+          getUnreadSupportTicketCount(tickets)
+        );
+      }
+    } catch (error) {
+      console.error("Support update count error:", error);
+    }
+  };
+
+  void loadSupportUpdates();
+
+  const intervalId = window.setInterval(
+    () => void loadSupportUpdates(),
+    10000
+  );
+
+  const handleUpdate = () => void loadSupportUpdates();
+
+  window.addEventListener(
+    "support-ticket-updates-changed",
+    handleUpdate
+  );
+
+  return () => {
+    window.clearInterval(intervalId);
+    window.removeEventListener(
+      "support-ticket-updates-changed",
+      handleUpdate
+    );
+  };
+}, []);
+
   // Dynamic live time state for top-right header
   const [currentTime, setCurrentTime] = useState(new Date());
 
@@ -142,9 +189,23 @@ useEffect(() => {
     } catch (error) {
       console.error('Logout request failed:', error);
     } finally {
-      localStorage.clear();
-      navigate(getLoginRoute(role, ['BROKER']), { replace: true });
-    }
+  const viewedSupportTickets = localStorage.getItem(
+    "support_ticket_last_viewed_v2"
+  );
+
+  localStorage.clear();
+
+  if (viewedSupportTickets) {
+    localStorage.setItem(
+      "support_ticket_last_viewed_v2",
+      viewedSupportTickets
+    );
+  }
+
+  navigate(getLoginRoute(role, ["BROKER"]), {
+    replace: true,
+  });
+}
   };
 
   // Reusable Sidebar Content
@@ -229,31 +290,53 @@ const drawerContent = (
     minWidth: 36,
   }}
 >
-  {item.name === 'Notifications' ? (
-    <Badge
-      badgeContent={unreadNotificationCount}
-      color="error"
-      max={99}
-      overlap="circular"
-      invisible={unreadNotificationCount === 0}
-      sx={{
-        '& .MuiBadge-badge': {
-          fontSize: '10px',
-          fontWeight: 700,
-          minWidth: 19,
-          height: 19,
-          borderRadius: '50%',
-          top: 1,
-          right: -3,
-          border: '1px solid #5271FF',
-        },
-      }}
-    >
-      <Icon sx={{ fontSize: '1.2rem' }} />
-    </Badge>
-  ) : (
+{item.name === 'Notifications' ? (
+  <Badge
+    badgeContent={unreadNotificationCount}
+    color="error"
+    max={99}
+    overlap="circular"
+    invisible={unreadNotificationCount === 0}
+    sx={{
+      '& .MuiBadge-badge': {
+        fontSize: '10px',
+        fontWeight: 700,
+        minWidth: 19,
+        height: 19,
+        borderRadius: '50%',
+        top: 1,
+        right: -3,
+        border: '1px solid #5271FF',
+      },
+    }}
+  >
     <Icon sx={{ fontSize: '1.2rem' }} />
-  )}
+  </Badge>
+) : item.name === 'Support Helpdesk' ? (
+  <Badge
+    badgeContent={supportUpdateCount}
+    color="error"
+    max={99}
+    overlap="circular"
+    invisible={supportUpdateCount === 0}
+    sx={{
+      '& .MuiBadge-badge': {
+        fontSize: '10px',
+        fontWeight: 700,
+        minWidth: 19,
+        height: 19,
+        borderRadius: '50%',
+        top: 1,
+        right: -3,
+        border: '1px solid #5271FF',
+      },
+    }}
+  >
+    <Icon sx={{ fontSize: '1.2rem' }} />
+  </Badge>
+) : (
+  <Icon sx={{ fontSize: '1.2rem' }} />
+)}
 </ListItemIcon>
                 <ListItemText
                   primary={item.name}

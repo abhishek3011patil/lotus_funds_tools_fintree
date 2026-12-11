@@ -18,6 +18,12 @@ import {
   CircularProgress,
 } from "@mui/material";
 
+import {
+  getUnreadSupportTicketIds,
+  markSupportTicketsViewed,
+  initializeSupportTickets,
+} from "../../utils/supportTicketUpdates";
+
 import CloudUploadOutlinedIcon from "@mui/icons-material/CloudUploadOutlined";
 import AttachFileIcon from "@mui/icons-material/AttachFile";
 import CloseIcon from "@mui/icons-material/Close";
@@ -34,6 +40,7 @@ interface SupportTicket {
   attachmentName?: string | null;
   attachmentUrl?: string | null;
   submittedAt: string;
+  updatedAt: string;
 }
 
 const API_URL = (import.meta.env.VITE_API_URL || "").replace(/\/$/, "");
@@ -59,62 +66,116 @@ const ClientSupportHelpdesk: React.FC = () => {
   >("info");
 
   const [dragActive, setDragActive] = useState(false);
+  const [unreadTicketIds, setUnreadTicketIds] = useState<string[]>([]);
 
   // --------------------------------------------------
   // SNACKBAR
   // --------------------------------------------------
 
-  const showSnackbar = (
-    message: string,
-    severity: "success" | "error" | "info"
-  ) => {
-    setSnackbarMessage(message);
-    setSnackbarSeverity(severity);
-    setSnackbar(true);
-  };
+  const showSnackbar = useCallback(
+    (message: string, severity: "success" | "error" | "info") => {
+      setSnackbarMessage(message);
+      setSnackbarSeverity(severity);
+      setSnackbar(true);
+    },
+    []
+  );
 
   // --------------------------------------------------
   // GET MY SUPPORT TICKETS
   // --------------------------------------------------
 
-  const fetchTickets = useCallback(async () => {
-    if (!token) {
-      setLoadingTickets(false);
-      showSnackbar("Please log in again to view your support tickets.", "error");
-      return;
-    }
-
-    try {
-      setLoadingTickets(true);
-
-      const response = await axios.get(
-        `${API_URL}/api/support/my-requests`,
-        {
-          headers: {
-            Authorization: `Bearer ${token}`,
-          },
+  const fetchTickets = useCallback(
+    async (showLoader = true) => {
+      if (!token) {
+        if (showLoader) {
+          setLoadingTickets(false);
+          showSnackbar(
+            "Please log in again to view your support tickets.",
+            "error"
+          );
         }
-      );
-
-      if (response.data.success) {
-        setTickets(response.data.data || []);
+        return;
       }
-    } catch (error: unknown) {
-      console.error("Fetch support tickets error:", error);
 
-      const message = axios.isAxiosError<{ message?: string }>(error)
-        ? error.response?.data?.message || "Unable to fetch support tickets."
-        : "Unable to fetch support tickets.";
+      try {
+        if (showLoader) {
+          setLoadingTickets(true);
+        }
 
-      showSnackbar(message, "error");
-    } finally {
-      setLoadingTickets(false);
-    }
-  }, [token]);
+        const response = await axios.get(
+          `${API_URL}/api/support/my-requests`,
+          {
+            headers: {
+              Authorization: `Bearer ${token}`,
+            },
+          }
+        );
 
+        if (response.data.success) {
+          const fetchedTickets: SupportTicket[] =
+            response.data.data || [];
+
+          // Set the initial viewed timestamp for existing tickets
+          initializeSupportTickets(fetchedTickets);
+
+          setTickets(fetchedTickets);
+
+          // Find tickets updated after the last viewed timestamp
+          setUnreadTicketIds(
+            getUnreadSupportTicketIds(fetchedTickets)
+          );
+        }
+      } catch (error: unknown) {
+        console.error("Fetch support tickets error:", error);
+
+        // Avoid repeated error messages during background polling
+        if (showLoader) {
+          const message = axios.isAxiosError<{ message?: string }>(error)
+            ? error.response?.data?.message ||
+              "Unable to fetch support tickets."
+            : "Unable to fetch support tickets.";
+
+          showSnackbar(message, "error");
+        }
+      } finally {
+        if (showLoader) {
+          setLoadingTickets(false);
+        }
+      }
+    },
+    [token, showSnackbar]
+  );
+
+  // Initial fetch
   useEffect(() => {
     void fetchTickets();
   }, [fetchTickets]);
+
+  // Refresh tickets every 15 seconds without showing the loader
+  useEffect(() => {
+    const interval = setInterval(() => {
+      void fetchTickets(false);
+    }, 15000);
+
+    return () => clearInterval(interval);
+  }, [fetchTickets]);
+
+  // --------------------------------------------------
+  // MARK TICKET AS VIEWED
+  // --------------------------------------------------
+
+  const handleTicketClick = (ticket: SupportTicket) => {
+    if (!unreadTicketIds.includes(ticket.ticketId)) {
+      return;
+    }
+
+    markSupportTicketsViewed([ticket]);
+
+    setUnreadTicketIds((previous) =>
+      previous.filter((id) => id !== ticket.ticketId)
+    );
+  };
 
   // --------------------------------------------------
   // HANDLE ATTACHMENT
@@ -164,7 +225,10 @@ const ClientSupportHelpdesk: React.FC = () => {
     }
 
     if (!token) {
-      showSnackbar("Your session has expired. Please log in again.", "error");
+      showSnackbar(
+        "Your session has expired. Please log in again.",
+        "error"
+      );
       return;
     }
 
@@ -199,11 +263,11 @@ const ClientSupportHelpdesk: React.FC = () => {
         setDescription("");
         setAttachment(null);
 
-        // Refresh tickets from the database
-        await fetchTickets();
+        await fetchTickets(false);
 
         showSnackbar(
-          response.data.message || "Support request submitted successfully.",
+          response.data.message ||
+            "Support request submitted successfully.",
           "success"
         );
       }
@@ -211,7 +275,8 @@ const ClientSupportHelpdesk: React.FC = () => {
       console.error("Submit support request error:", error);
 
       const message = axios.isAxiosError<{ message?: string }>(error)
-        ? error.response?.data?.message || "Unable to submit your complaint."
+        ? error.response?.data?.message ||
+          "Unable to submit your complaint."
         : "Unable to submit your complaint.";
 
       showSnackbar(message, "error");
@@ -231,11 +296,13 @@ const ClientSupportHelpdesk: React.FC = () => {
           bgcolor: "#FEE2E2",
           color: "#DC2626",
         };
+
       case "MEDIUM":
         return {
           bgcolor: "#FEEDCF",
           color: "#B45309",
         };
+
       default:
         return {
           bgcolor: "#E2E8F0",
@@ -255,29 +322,36 @@ const ClientSupportHelpdesk: React.FC = () => {
           bgcolor: "#FDE68A",
           color: "#92400E",
         };
+
       case "IN PROGRESS":
         return {
           bgcolor: "#BFDBFE",
           color: "#1D4ED8",
         };
+
       case "RESOLVED":
         return {
           bgcolor: "#BBF7D0",
           color: "#15803D",
         };
+
       case "CLOSED":
         return {
           bgcolor: "#E2E8F0",
           color: "#475569",
         };
+
       default:
         return {};
     }
   };
 
+  // --------------------------------------------------
+  // UI
+  // --------------------------------------------------
+
   return (
     <Box sx={{ width: "100%", maxWidth: "1500px", mx: "auto" }}>
-
       {/* PAGE TITLE */}
 
       <Box
@@ -312,13 +386,12 @@ const ClientSupportHelpdesk: React.FC = () => {
           display: "grid",
           gridTemplateColumns: {
             xs: "1fr",
-            lg: "1.8fr 0.95fr",
+            lg: "minmax(0, 1.8fr) minmax(0, 0.95fr)",
           },
           gap: 2,
           alignItems: "start",
         }}
       >
-
         {/* LEFT: RAISE SUPPORT TICKET */}
 
         <Paper
@@ -328,6 +401,7 @@ const ClientSupportHelpdesk: React.FC = () => {
             border: "1px solid #E2E8F0",
             borderRadius: "12px",
             backgroundColor: "#FFFFFF",
+            minWidth: 0,
           }}
         >
           <Box
@@ -378,7 +452,6 @@ const ClientSupportHelpdesk: React.FC = () => {
               gap: 2,
             }}
           >
-
             {/* SUBJECT */}
 
             <Box>
@@ -658,120 +731,247 @@ const ClientSupportHelpdesk: React.FC = () => {
             border: "1px solid #E2E8F0",
             borderRadius: "12px",
             backgroundColor: "#FFFFFF",
+            minWidth: 0,
           }}
         >
-          <Typography
+          <Box
             sx={{
-              fontSize: 19,
-              fontWeight: 700,
+              display: "flex",
+              justifyContent: "space-between",
+              alignItems: "center",
+              gap: 1,
               mb: 1.5,
-              color: "#111827",
             }}
           >
-            Your Recent Support Tickets
-          </Typography>
+            <Typography
+              sx={{
+                fontSize: 19,
+                fontWeight: 700,
+                color: "#111827",
+              }}
+            >
+              Your Recent Support Tickets
+            </Typography>
+
+            {unreadTicketIds.length > 0 && (
+              <Chip
+                size="small"
+                label={`${unreadTicketIds.length} Updated`}
+                sx={{
+                  bgcolor: "#DBEAFE",
+                  color: "#1D4ED8",
+                  fontWeight: 700,
+                  fontSize: 10,
+                  flexShrink: 0,
+                }}
+              />
+            )}
+          </Box>
+
+          {/* HORIZONTAL SCROLL CONTAINER */}
 
           <Box
             sx={{
+              width: "100%",
+              overflowX: "auto",
               border: "1px solid #E2E8F0",
               borderRadius: "12px",
-              overflow: "hidden",
+              "&::-webkit-scrollbar": {
+                height: 6,
+              },
+              "&::-webkit-scrollbar-thumb": {
+                backgroundColor: "#CBD5E1",
+                borderRadius: 10,
+              },
             }}
           >
-            <Box
-              sx={{
-                display: "grid",
-                gridTemplateColumns: "0.8fr 1.8fr 0.9fr 1.1fr",
-                gap: 0.5,
-                p: 1.2,
-                backgroundColor: "#F1F5F9",
-                alignItems: "center",
-              }}
-            >
-              {["TICKET ID", "ISSUE NAME", "PRIORITY", "STATUS"].map(
-                (heading) => (
-                  <Typography
-                    key={heading}
-                    sx={{
-                      fontSize: 10,
-                      fontWeight: 700,
-                      color: "#334155",
-                    }}
-                  >
-                    {heading}
-                  </Typography>
-                )
-              )}
-            </Box>
+            <Box sx={{ minWidth: 510 }}>
+              {/* TABLE HEADER */}
 
-            {loadingTickets ? (
-              <Box sx={{ display: "flex", justifyContent: "center", py: 4 }}>
-                <CircularProgress size={25} />
-              </Box>
-            ) : tickets.length === 0 ? (
-              <Typography
+              <Box
                 sx={{
-                  textAlign: "center",
-                  py: 4,
-                  fontSize: 13,
-                  color: "#94A3B8",
+                  display: "grid",
+                  gridTemplateColumns: "0.9fr 1.7fr 0.9fr 1fr",
+                  gap: 1,
+                  p: 1.3,
+                  backgroundColor: "#F1F5F9",
+                  alignItems: "center",
                 }}
               >
-                No support tickets submitted yet.
-              </Typography>
-            ) : (
-              tickets.map((ticket) => (
+                {["TICKET ID", "ISSUE NAME", "PRIORITY", "STATUS"].map(
+                  (heading) => (
+                    <Typography
+                      key={heading}
+                      sx={{
+                        fontSize: 10,
+                        fontWeight: 700,
+                        color: "#334155",
+                        letterSpacing: 0.3,
+                      }}
+                    >
+                      {heading}
+                    </Typography>
+                  )
+                )}
+              </Box>
+
+              {/* LOADING */}
+
+              {loadingTickets ? (
                 <Box
-                  key={ticket.id}
                   sx={{
-                    display: "grid",
-                    gridTemplateColumns: "0.8fr 1.8fr 0.9fr 1.1fr",
-                    gap: 0.5,
-                    alignItems: "center",
-                    p: 1.2,
-                    borderTop: "1px solid #E2E8F0",
+                    display: "flex",
+                    justifyContent: "center",
+                    py: 4,
                   }}
                 >
-                  <Typography sx={{ fontSize: 12, fontWeight: 600 }}>
-                    {ticket.ticketId}
-                  </Typography>
-
-                  <Typography
-                    title={ticket.complaint}
-                    sx={{
-                      fontSize: 11.5,
-                      overflow: "hidden",
-                      whiteSpace: "nowrap",
-                      textOverflow: "ellipsis",
-                    }}
-                  >
-                    {ticket.complaint}
-                  </Typography>
-
-                  <Chip
-                    size="small"
-                    label={ticket.priority}
-                    sx={{
-                      ...getPriorityColor(ticket.priority),
-                      fontSize: 10,
-                      height: 23,
-                      fontWeight: 600,
-                    }}
-                  />
-
-                  <Chip
-                    size="small"
-                    label={ticket.status}
-                    sx={{
-                      ...getStatusColor(ticket.status),
-                      fontSize: 9,
-                      height: 23,
-                      fontWeight: 600,
-                    }}
-                  />
+                  <CircularProgress size={25} />
                 </Box>
-              ))
-            )}
+              ) : tickets.length === 0 ? (
+                <Typography
+                  sx={{
+                    textAlign: "center",
+                    py: 4,
+                    fontSize: 13,
+                    color: "#94A3B8",
+                  }}
+                >
+                  No support tickets submitted yet.
+                </Typography>
+              ) : (
+                tickets.map((ticket) => {
+                  const isUnread = unreadTicketIds.includes(
+                    ticket.ticketId
+                  );
+
+                  return (
+                    <Box
+                      key={ticket.id}
+                      onClick={() => handleTicketClick(ticket)}
+                      sx={{
+                        display: "grid",
+                        gridTemplateColumns: "0.9fr 1.7fr 0.9fr 1fr",
+                        gap: 1,
+                        alignItems: "center",
+                        p: 1.3,
+                        borderTop: "1px solid #E2E8F0",
+                        backgroundColor: isUnread
+                          ? "#EFF6FF"
+                          : "#FFFFFF",
+                        borderLeft: isUnread
+                          ? "4px solid #3B82F6"
+                          : "4px solid transparent",
+                        transition: "background-color 0.2s ease",
+                        cursor: isUnread ? "pointer" : "default",
+                        "&:hover": isUnread
+                          ? {
+                              backgroundColor: "#DBEAFE",
+                            }
+                          : {},
+                      }}
+                    >
+                      {/* TICKET ID + UPDATED BADGE */}
+
+                      <Box
+                        sx={{
+                          display: "flex",
+                          flexDirection: "column",
+                          alignItems: "flex-start",
+                          gap: 0.6,
+                          minWidth: 0,
+                        }}
+                      >
+                        <Typography
+                          sx={{
+                            fontSize: 12,
+                            fontWeight: 700,
+                            color: "#1E293B",
+                          }}
+                        >
+                          #{ticket.ticketId}
+                        </Typography>
+
+                        {isUnread && (
+                          <Box
+                            sx={{
+                              display: "inline-flex",
+                              alignItems: "center",
+                              gap: 0.5,
+                              px: 0.8,
+                              py: 0.35,
+                              borderRadius: "5px",
+                              backgroundColor: "#DBEAFE",
+                              color: "#1D4ED8",
+                              fontSize: 9,
+                              fontWeight: 800,
+                              letterSpacing: 0.3,
+                              whiteSpace: "nowrap",
+                            }}
+                          >
+                            <Box
+                              sx={{
+                                width: 6,
+                                height: 6,
+                                borderRadius: "50%",
+                                backgroundColor: "#2563EB",
+                              }}
+                            />
+                            UPDATED
+                          </Box>
+                        )}
+                      </Box>
+
+                      {/* ISSUE NAME */}
+
+                      <Typography
+                        title={ticket.complaint}
+                        sx={{
+                          fontSize: 11.5,
+                          fontWeight: isUnread ? 600 : 400,
+                          color: "#334155",
+                          overflow: "hidden",
+                          whiteSpace: "nowrap",
+                          textOverflow: "ellipsis",
+                          minWidth: 0,
+                        }}
+                      >
+                        {ticket.complaint}
+                      </Typography>
+
+                      {/* PRIORITY */}
+
+                      <Chip
+                        size="small"
+                        label={ticket.priority}
+                        sx={{
+                          ...getPriorityColor(ticket.priority),
+                          fontSize: 10,
+                          height: 23,
+                          fontWeight: 700,
+                          width: "fit-content",
+                          maxWidth: "100%",
+                        }}
+                      />
+
+                      {/* STATUS */}
+
+                      <Chip
+                        size="small"
+                        label={ticket.status}
+                        sx={{
+                          ...getStatusColor(ticket.status),
+                          fontSize: 9,
+                          height: 23,
+                          fontWeight: 700,
+                          width: "fit-content",
+                          maxWidth: "100%",
+                        }}
+                      />
+                    </Box>
+                  );
+                })
+              )}
+            </Box>
           </Box>
 
           <Typography
@@ -783,6 +983,19 @@ const ClientSupportHelpdesk: React.FC = () => {
           >
             Track the status of your previously submitted complaints here.
           </Typography>
+
+          {unreadTicketIds.length > 0 && (
+            <Typography
+              sx={{
+                fontSize: 11,
+                color: "#2563EB",
+                mt: 0.7,
+                fontWeight: 500,
+              }}
+            >
+              Open an updated ticket to mark it as viewed.
+            </Typography>
+          )}
         </Paper>
       </Box>
 
@@ -792,7 +1005,10 @@ const ClientSupportHelpdesk: React.FC = () => {
         open={snackbar}
         autoHideDuration={4000}
         onClose={() => setSnackbar(false)}
-        anchorOrigin={{ vertical: "bottom", horizontal: "right" }}
+        anchorOrigin={{
+          vertical: "bottom",
+          horizontal: "right",
+        }}
       >
         <Alert
           severity={snackbarSeverity}

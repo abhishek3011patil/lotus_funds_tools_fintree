@@ -10,9 +10,12 @@ import NotificationsIcon from "@mui/icons-material/Notifications";
 import PeopleAltIcon from "@mui/icons-material/PeopleAlt";
 import AutoStoriesRoundedIcon from "@mui/icons-material/AutoStoriesRounded";
 import SupportAgentIcon from "@mui/icons-material/SupportAgent";
-
 import Header from "./Header";
 import Sidebar from "../page_Mainapp/Sidebar";
+import {
+  initializeSupportTickets,
+  getUnreadSupportTicketCount,
+} from "../../utils/supportTicketUpdates";
 
 import type { SidebarItem } from "../../types/sidebar";
 
@@ -25,6 +28,7 @@ const AppLayout = () => {
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const [subscriptionUnreadCount, setSubscriptionUnreadCount] =
     useState(0);
+  const [supportUpdateCount, setSupportUpdateCount] = useState(0);
 
   // ✅ MUST BE INSIDE COMPONENT
   const { telegramDisconnected } =
@@ -37,6 +41,48 @@ const AppLayout = () => {
   const handleSidebarClose = () => {
     setSidebarOpen(false);
   };
+
+  useEffect(() => {
+  const loadSupportUpdates = async () => {
+    try {
+      const response = await api.get("/support/my-requests");
+
+      if (response.data?.success) {
+        const tickets = response.data.data || [];
+
+        initializeSupportTickets(tickets);
+
+        setSupportUpdateCount(
+          getUnreadSupportTicketCount(tickets)
+        );
+      }
+    } catch (error) {
+      console.error("Support update count error:", error);
+    }
+  };
+
+  void loadSupportUpdates();
+
+  const intervalId = window.setInterval(
+    () => void loadSupportUpdates(),
+    10000
+  );
+
+  const handleUpdate = () => void loadSupportUpdates();
+
+  window.addEventListener(
+    "support-ticket-updates-changed",
+    handleUpdate
+  );
+
+  return () => {
+    window.clearInterval(intervalId);
+    window.removeEventListener(
+      "support-ticket-updates-changed",
+      handleUpdate
+    );
+  };
+}, []);
 
   useEffect(() => {
     const loadUnreadCount = async () => {
@@ -113,10 +159,33 @@ const AppLayout = () => {
         </Badge>
       ),
     },
-    {
+{
   label: "Support Helpdesk",
   path: "/support-helpdesk",
-  icon: <SupportAgentIcon sx={{ mr: 1.5 }} />,
+  icon: (
+    <Badge
+      color="error"
+      badgeContent={supportUpdateCount}
+      max={99}
+      invisible={supportUpdateCount === 0}
+      overlap="circular"
+      anchorOrigin={{
+        vertical: "top",
+        horizontal: "right",
+      }}
+      sx={{
+        "& .MuiBadge-badge": {
+          fontSize: "10px",
+          fontWeight: 700,
+          minWidth: 19,
+          height: 19,
+          borderRadius: "50%",
+        },
+      }}
+    >
+      <SupportAgentIcon sx={{ mr: 1.5 }} />
+    </Badge>
+  ),
 },
     {
       label: "Settings",
