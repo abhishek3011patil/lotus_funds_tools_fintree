@@ -6,6 +6,7 @@ import { sendOtpMail, sendApprovalMail } from "../config/mailer";
 import crypto from "crypto";
 import { AuthRequest } from "../middlewares/auth.middleware";
 import { createAuditLog } from "../utils/auditLogger";
+import { isSuperAdminMfaEnabled } from "../config/superAdminMfa";
 import { emailService } from "../services/email";
 import {
   createAuthenticatorSecret, encryptAuthenticatorSecret,
@@ -473,7 +474,8 @@ else {
   });
 }
 
-    if (user.role === "SUPERADMIN") {
+    let superAdminMfaVerified = false;
+    if (user.role === "SUPERADMIN" && isSuperAdminMfaEnabled()) {
       if (!/^[0-9a-f]{64}$/i.test(process.env.SUPER_ADMIN_MFA_KEY || "")) {
         return res.status(503).json({ success: false, message: "Super Admin authentication is not configured." });
       }
@@ -517,6 +519,7 @@ else {
       if (!used.rows.length) {
         return res.status(401).json({ success: false, message: "This authenticator code has already been used." });
       }
+      superAdminMfaVerified = true;
     }
 
     const otpSessionExpired =
@@ -576,7 +579,7 @@ if (
   id: user.id,
   role: user.role,
   name: user.username || user.email,
-  mfaVerified: user.role === "SUPERADMIN",
+  mfaVerified: superAdminMfaVerified,
   purpose: "session"
 },
       process.env.JWT_SECRET as string,

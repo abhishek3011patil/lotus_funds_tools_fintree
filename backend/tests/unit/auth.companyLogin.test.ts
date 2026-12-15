@@ -36,6 +36,7 @@ const account = (role: string, status = "ACTIVE") => ({
 describe("shared company login portal", () => {
   beforeEach(() => {
     vi.resetAllMocks();
+    delete process.env.SUPER_ADMIN_MFA_ENABLED;
     process.env.SUPER_ADMIN_MFA_KEY = "a".repeat(64);
     mocks.compare.mockResolvedValue(true);
     mocks.sign.mockReturnValue("test-token");
@@ -66,6 +67,23 @@ describe("shared company login portal", () => {
       expect.objectContaining({ purpose: "mfa-setup" }), process.env.JWT_SECRET, { expiresIn: "10m" },
     );
     expect(res.json).toHaveBeenCalledWith(expect.objectContaining({ mfaSetupRequired: true }));
+  });
+
+  it("allows password-only Super Admin sessions when MFA is explicitly disabled", async () => {
+    process.env.SUPER_ADMIN_MFA_ENABLED = "false";
+    mocks.query.mockResolvedValueOnce({ rows: [account("SUPERADMIN")] });
+    const res = response();
+    try {
+      await login(request(), res);
+      expect(mocks.sign).toHaveBeenCalledWith(
+        expect.objectContaining({ role: "SUPERADMIN", purpose: "session", mfaVerified: false }),
+        process.env.JWT_SECRET, { expiresIn: "8h" },
+      );
+      expect(res.json).toHaveBeenCalledWith(expect.objectContaining({ token: "test-token" }));
+      expect(mocks.createSecret).not.toHaveBeenCalled();
+    } finally {
+      delete process.env.SUPER_ADMIN_MFA_ENABLED;
+    }
   });
 
   it("verifies an authenticator code before issuing a Super Admin session", async () => {

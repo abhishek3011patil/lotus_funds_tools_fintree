@@ -2,6 +2,7 @@ import { Request, Response, NextFunction } from "express";
 import jwt from "jsonwebtoken";
 import "../config/env";
 import { pool } from "../db";
+import { isSuperAdminMfaEnabled } from "../config/superAdminMfa";
 
 export interface AuthRequest extends Request {
     user?: {
@@ -66,7 +67,8 @@ export const authenticate = async (
            }
            decoded.role = current.role;
        }
-       if (decoded.role === "SUPERADMIN" && decoded.mfaVerified !== true) {
+       if (decoded.role === "SUPERADMIN" &&
+           (decoded.purpose !== "session" || (isSuperAdminMfaEnabled() && decoded.mfaVerified !== true))) {
            return res.status(401).json({ message: "Super Admin authentication is required" });
        }
 
