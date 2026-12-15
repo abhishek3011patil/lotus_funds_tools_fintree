@@ -1,6 +1,15 @@
-import { Alert, Button, Chip, Paper, Snackbar, Table, TableBody, TableCell, TableContainer, TableHead, TableRow } from "@mui/material";
-import { useState } from "react";
+import { Alert, Button, Stack } from "@mui/material";
+import { Link as RouterLink } from "react-router-dom";
 import AdminPageShell from "../components/admin/AdminPageShell";
-import SuspensionReasonDialog from "../components/superAdmin/SuspensionReasonDialog";
-const SuperAdminBrokerManagement = () => { const [dialog, setDialog] = useState<null | "suspend" | "delete">(null); const [notice, setNotice] = useState(""); return <AdminPageShell title="Broker Governance" subtitle="Platform-level Broker suspension, reactivation and deletion workflow foundation."><Alert severity="warning" sx={{ mb: 2 }}>Actions below are confirmation-flow previews only and do not call a backend endpoint.</Alert><TableContainer component={Paper} variant="outlined"><Table size="small"><TableHead><TableRow><TableCell>Broker</TableCell><TableCell>Type</TableCell><TableCell>Status</TableCell><TableCell align="right">Governance preview</TableCell></TableRow></TableHead><TableBody><TableRow><TableCell>Example Partner Securities</TableCell><TableCell>Premium</TableCell><TableCell><Chip label="ACTIVE" size="small" color="success" /></TableCell><TableCell align="right"><Button color="warning" onClick={() => setDialog("suspend")}>Suspend</Button><Button color="error" onClick={() => setDialog("delete")}>Delete</Button></TableCell></TableRow></TableBody></Table></TableContainer><SuspensionReasonDialog open={dialog !== null} subject="Broker" action={dialog ?? "suspend"} onClose={() => setDialog(null)} onConfirm={(reason) => setNotice(`Mock ${dialog} recorded with reason: ${reason}`)} /><Snackbar open={Boolean(notice)} autoHideDuration={5000} message={notice} onClose={() => setNotice("")} /></AdminPageShell>; };
-export default SuperAdminBrokerManagement;
+
+export default function SuperAdminBrokerManagement() {
+  return <AdminPageShell title="Broker Governance" subtitle="Review brokers through the live administration workflows.">
+    <Stack spacing={2}>
+      <Alert severity="info">Broker records, verification, and account actions are available in the Admin workspace.</Alert>
+      <Stack direction={{ xs: "column", sm: "row" }} spacing={1}>
+        <Button component={RouterLink} to="/admin/dashboard" variant="contained">Open broker directory</Button>
+        <Button component={RouterLink} to="/admin/approval" variant="outlined">Review approvals</Button>
+      </Stack>
+    </Stack>
+  </AdminPageShell>;
+}

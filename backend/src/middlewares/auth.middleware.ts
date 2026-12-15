@@ -1,6 +1,7 @@
 import { Request, Response, NextFunction } from "express";
 import jwt from "jsonwebtoken";
 import "../config/env";
+import { pool } from "../db";
 
 export interface AuthRequest extends Request {
     user?: {
@@ -12,7 +13,7 @@ export interface AuthRequest extends Request {
     allowedRAIds?: string[] | null;
 }
 
-export const authenticate = (
+export const authenticate = async (
     req: AuthRequest,
     res: Response,
     next: NextFunction
@@ -46,7 +47,28 @@ export const authenticate = (
     role: string;
     name?: string;
     email?: string;
+    purpose?: string;
+    mfaVerified?: boolean;
 };
+
+       if (decoded.purpose && decoded.purpose !== "session") {
+           return res.status(401).json({ message: "Complete authentication before continuing" });
+       }
+
+       if (["ADMIN", "SUPERADMIN", "SUPER_ADMIN", "EMPLOYEE"].includes(decoded.role?.toUpperCase())) {
+           const company = await pool.query(
+               "SELECT role, status FROM company_users WHERE id = $1",
+               [decoded.id]
+           );
+           const current = company.rows[0];
+           if (!current || String(current.status).toUpperCase() !== "ACTIVE") {
+               return res.status(401).json({ message: "Account is unavailable" });
+           }
+           decoded.role = current.role;
+       }
+       if (decoded.role === "SUPERADMIN" && decoded.mfaVerified !== true) {
+           return res.status(401).json({ message: "Super Admin authentication is required" });
+       }
 
        req.user = {
     id: decoded.id,

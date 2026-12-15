@@ -7,6 +7,10 @@ import crypto from "crypto";
 import { AuthRequest } from "../middlewares/auth.middleware";
 import { createAuditLog } from "../utils/auditLogger";
 import { emailService } from "../services/email";
+import {
+  createAuthenticatorSecret, encryptAuthenticatorSecret,
+  decryptAuthenticatorSecret, matchAuthenticatorCode,
+} from "../services/superAdminMfa.service";
 
 
 /* ================= GET CLIENT IP ================= */
@@ -340,6 +344,7 @@ if (
       SELECT
         id,
         username,
+        status,
         password_hash,
         role
       FROM company_users
@@ -358,6 +363,9 @@ if (
   }
 
   user = adminRes.rows[0];
+  if (String(user.status).toUpperCase() !== "ACTIVE") {
+    return res.status(403).json({ success: false, message: "This company account is unavailable." });
+  }
 
   /* ================= WRONG COMPANY PORTAL ================= */
 
@@ -465,6 +473,52 @@ else {
   });
 }
 
+    if (user.role === "SUPERADMIN") {
+      if (!/^[0-9a-f]{64}$/i.test(process.env.SUPER_ADMIN_MFA_KEY || "")) {
+        return res.status(503).json({ success: false, message: "Super Admin authentication is not configured." });
+      }
+      let mfa = await pool.query(
+        "SELECT secret_ciphertext, enabled_at, last_counter FROM company_user_mfa WHERE company_user_id = $1",
+        [user.id]
+      );
+      if (!mfa.rows.length) {
+        const secret = createAuthenticatorSecret();
+        await pool.query(
+          "INSERT INTO company_user_mfa (company_user_id, secret_ciphertext) VALUES ($1, $2) ON CONFLICT DO NOTHING",
+          [user.id, encryptAuthenticatorSecret(secret)]
+        );
+        mfa = await pool.query(
+          "SELECT secret_ciphertext, enabled_at, last_counter FROM company_user_mfa WHERE company_user_id = $1",
+          [user.id]
+        );
+      }
+      if (!mfa.rows[0].enabled_at) {
+        const setupToken = jwt.sign(
+          { id: user.id, role: "SUPERADMIN", purpose: "mfa-setup" },
+          process.env.JWT_SECRET as string,
+          { expiresIn: "10m" }
+        );
+        return res.json({ success: true, mfaSetupRequired: true, setupToken });
+      }
+      if (!otp) {
+        return res.json({ success: true, requireOtp: true, otpMethod: "authenticator", message: "Enter the code from your authenticator app." });
+      }
+      const counter = matchAuthenticatorCode(
+        decryptAuthenticatorSecret(mfa.rows[0].secret_ciphertext),
+        String(otp).trim()
+      );
+      if (counter === null) {
+        return res.status(401).json({ success: false, message: "Invalid authenticator code." });
+      }
+      const used = await pool.query(
+        "UPDATE company_user_mfa SET last_counter = $2 WHERE company_user_id = $1 AND last_counter < $2 RETURNING company_user_id",
+        [user.id, counter]
+      );
+      if (!used.rows.length) {
+        return res.status(401).json({ success: false, message: "This authenticator code has already been used." });
+      }
+    }
+
     const otpSessionExpired =
     !user.otp_verified_until ||
     new Date(user.otp_verified_until) < new Date();
@@ -521,10 +575,12 @@ if (
       {
   id: user.id,
   role: user.role,
-  name: user.username || user.email
+  name: user.username || user.email,
+  mfaVerified: user.role === "SUPERADMIN",
+  purpose: "session"
 },
       process.env.JWT_SECRET as string,
-      { expiresIn: "30d" }
+      { expiresIn: ["ADMIN", "SUPERADMIN", "EMPLOYEE"].includes(user.role) ? "8h" : "30d" }
     );
 
    if (

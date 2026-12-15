@@ -33,6 +33,7 @@ const LoginFormAdmin: React.FC = () => {
   const [showOtp, setShowOtp] = useState(false);
   const [isOtpSent, setIsOtpSent] = useState(false);
   const [isOtpRequired, setIsOtpRequired] = useState(false);
+  const [otpMethod, setOtpMethod] = useState<"email" | "authenticator">("email");
   const [sendingOtp, setSendingOtp] = useState(false);
   const [message, setMessage] = useState(consumeAuthMessage);
   const [loading, setLoading] = useState(false);
@@ -120,8 +121,15 @@ const res = await axios.post(
   }
 );
 
+if (res.data.mfaSetupRequired && res.data.setupToken) {
+  sessionStorage.setItem("superAdminMfaSetupToken", res.data.setupToken);
+  navigate("/super-admin/mfa-setup", { replace: true });
+  return;
+}
+
 if (res.data.requireOtp) {
   setIsOtpRequired(true);
+  setOtpMethod(res.data.otpMethod === "authenticator" ? "authenticator" : "email");
   setLoading(false);
 
   setMessage(
@@ -140,11 +148,11 @@ if (res.data.requireOtp) {
       localStorage.setItem("token", token);
 
 // ✅ ADD THIS
-const THIRTY_DAYS = 30 * 24 * 60 * 60 * 1000;
+const SESSION_MS = 8 * 60 * 60 * 1000;
 
 localStorage.setItem(
   "tokenExpiry",
-  (Date.now() + THIRTY_DAYS).toString()
+  (Date.now() + SESSION_MS).toString()
 );
 
 localStorage.setItem("username", res.data.username);
@@ -275,7 +283,7 @@ localStorage.setItem("role", role);
   <>
     <TextField
       name="otp"
-      label="One-time password"
+      label={otpMethod === "authenticator" ? "Authenticator code" : "One-time password"}
       type={showOtp ? "text" : "password"}
       placeholder="Enter OTP"
       value={formData.otp}
@@ -303,7 +311,7 @@ localStorage.setItem("role", role);
       }}
     />
 
-    <Button
+    {otpMethod === "email" && <Button
       variant="outlined"
       fullWidth
       onClick={handleSendOtp}
@@ -326,7 +334,7 @@ localStorage.setItem("role", role);
       ) : (
         "Send OTP"
       )}
-    </Button>
+    </Button>}
   </>
 )}
 

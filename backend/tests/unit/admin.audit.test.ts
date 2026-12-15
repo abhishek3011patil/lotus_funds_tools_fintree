@@ -48,6 +48,7 @@ describe("admin audit coverage", () => {
         },
       ],
     });
+    mocks.query.mockResolvedValueOnce({ rows: [] });
     const res = response();
 
     await getDisclaimerHistoryByRA(
@@ -69,7 +70,7 @@ describe("admin audit coverage", () => {
         adminId: "admin-1",
         action: "VIEW_DISCLAIMER_HISTORY",
         targetEntity: "ra@example.test",
-        newValue: { raUserId: "ra-1", versionCount: 1 },
+        newValue: { raUserId: "ra-1", versionCount: 1, templateVersionCount: 0 },
       })
     );
     expect(mocks.audit.mock.calls[0][0]).not.toEqual(

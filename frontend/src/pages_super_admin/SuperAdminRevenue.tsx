@@ -1,5 +1,5 @@
-import PaymentsOutlinedIcon from "@mui/icons-material/PaymentsOutlined";
+import { Alert, Button, Stack } from "@mui/material";
+import { Link as RouterLink } from "react-router-dom";
 import AdminPageShell from "../components/admin/AdminPageShell";
-import ProductState from "../components/common/ProductState";
-const SuperAdminRevenue = () => <AdminPageShell title="Subscription & Revenue" subtitle="Platform-wide commercial overview."><ProductState kind="unavailable" icon={<PaymentsOutlinedIcon fontSize="large" />} title="Revenue reporting is not connected" description="Revenue, renewal, and subscription totals will appear when the audited payment reporting API is available. Mock commercial values have been removed." /></AdminPageShell>;
+const SuperAdminRevenue = () => <AdminPageShell title="Subscription & Revenue" subtitle="Review the platform's recorded payments and subscriptions."><Stack spacing={2}><Alert severity="info">The billing review shows stored records. Provider reconciliation and revenue reporting are not yet available.</Alert><Button component={RouterLink} to="/admin/billing" variant="contained" sx={{ alignSelf: "flex-start" }}>Open billing records</Button></Stack></AdminPageShell>;
 export default SuperAdminRevenue;

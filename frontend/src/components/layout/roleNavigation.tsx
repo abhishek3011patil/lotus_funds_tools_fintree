@@ -28,5 +28,5 @@ export const superAdminNavigation: SidebarItem[] = [
   { label: "Revenue", path: "/super-admin/revenue", icon: <PaymentsIcon sx={{ mr: 1.5 }} /> },
   { label: "Disclaimers", path: "/super-admin/disclaimers", icon: <HistoryIcon sx={{ mr: 1.5 }} /> },
   { label: "Notifications", path: "/super-admin/notifications", icon: <NotificationsIcon sx={{ mr: 1.5 }} /> },
-  { label: "Platform Settings", path: "/super-admin/settings", icon: <SettingsIcon sx={{ mr: 1.5 }} /> },
+  { label: "Security Settings", path: "/super-admin/settings", icon: <SettingsIcon sx={{ mr: 1.5 }} /> },
 ];

@@ -14,6 +14,7 @@ import profilePictureRoutes from "./routes/profilePicture.routes";
 import brokerRoutes from "./routes/broker.routes";
 import registrationRoutes from "./routes/registration.routes";
 import adminRoutes from "./routes/admin.routes";
+import superAdminRoutes from "./routes/superAdmin.routes";
 import telegramRoutes from "./routes/telegram.routes";
 import auditRoutes from "./routes/audit.routes";
 import paymentRoutes from "./routes/payment.routes";
@@ -135,6 +136,7 @@ app.use("/api/registration", registrationRoutes);
 app.use("/api/registration", profilePictureRoutes);
 app.use("/api/telegram", telegramRoutes);
 app.use("/admin", adminRoutes);
+app.use("/api/super-admin", superAdminRoutes);
 
 app.use("/api/audit-logs", auditRoutes);
 app.use("/notifications", notificationRoutes);

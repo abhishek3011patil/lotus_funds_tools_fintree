@@ -25,6 +25,7 @@ import {
 import {
   requireAdmin,
 } from "../middlewares/admin.middleware";
+import { getAuthenticatorSetup, confirmAuthenticatorSetup } from "../controllers/superAdminMfa.controller";
 
 const router = express.Router();
 
@@ -112,6 +113,8 @@ router.post(
   },
   login
 );
+router.get("/super-admin/mfa/setup", getAuthenticatorSetup);
+router.post("/super-admin/mfa/confirm", loginLimiter, confirmAuthenticatorSetup);
 
 router.post(
   "/logout",

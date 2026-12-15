@@ -2178,7 +2178,7 @@ export const getAdminCallsLog = async (
       });
     }
 
-    if (String(req.user.role).toUpperCase() !== "ADMIN") {
+    if (!["ADMIN", "SUPERADMIN"].includes(String(req.user.role).toUpperCase())) {
       return res.status(403).json({
         success: false,
         message: "Access denied. Admin only.",

@@ -230,6 +230,10 @@ values by recreating the containers:
 
 Important environment cautions:
 
+- Keep SUPER_ADMIN_MFA_KEY as a stable 64-character hex secret. Losing or
+  changing it makes enrolled Super Admin authenticators unreadable. Back it up
+  with the other production secrets; never commit its value.
+
 - Changing `DB_NAME`, `DB_USER`, or `DB_PASSWORD` does not migrate the existing
   PostgreSQL volume and can prevent the app from connecting.
 - Changing `JWT_SECRET` logs users out and invalidates outstanding tokens.
