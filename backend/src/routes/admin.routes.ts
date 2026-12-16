@@ -11,6 +11,8 @@ import {
   getSupportRequestById,
   updateSupportRequest,
   getNewSupportRequestCount,
+  getSupportRequestMessages,
+  addSupportRequestMessage
 } from "../controllers/support.controller";
 
 
@@ -88,6 +90,19 @@ router.put(
   updateSupportRequest
 );
 
+router.get(
+  "/support/requests/:id/messages",
+  authenticate,
+  requireAdmin,
+  getSupportRequestMessages
+);
+
+router.post(
+  "/support/requests/:id/messages",
+  authenticate,
+  requireAdmin,
+  addSupportRequestMessage
+);
 
 
 export default router;

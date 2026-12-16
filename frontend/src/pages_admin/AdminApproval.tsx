@@ -22,6 +22,7 @@ import Dialog from "@mui/material/Dialog";
 import DialogTitle from "@mui/material/DialogTitle";
 import DialogActions from "@mui/material/DialogActions";
 import { useNavigate } from "react-router-dom";
+import AccessTimeIcon from "@mui/icons-material/AccessTime";
 
 import AdminFilter, { type AdminFilterValue } from "../assets/adminFilter";
 import { openAuthenticatedUploads } from "../utils/authenticatedUpload.utils";
@@ -496,9 +497,36 @@ const handleSuspend = async (
 
     <Box sx={{ display: "flex", flexDirection: "column", gap: 2 }}>
 
-      <Typography variant="h5" fontWeight={600}>
-        Admin Approval
-      </Typography>
+   
+<Box
+  sx={{
+    display: "flex",
+    justifyContent: "space-between",
+    alignItems: "center",
+    gap: 2,
+    flexWrap: "wrap",
+  }}
+>
+  <Typography variant="h5" fontWeight={600}>
+    Admin Approval
+  </Typography>
+
+  <Chip
+    label={`${rows.filter(
+      (row) => row.status.toLowerCase() === "pending"
+    ).length} requests awaiting review`}
+    icon={<AccessTimeIcon />}
+    variant="outlined"
+    sx={{
+      color: "#B45309",
+      borderColor: "#FDE68A",
+      backgroundColor: "#FFFBEB",
+      fontWeight: 500,
+      borderRadius: "20px",
+      px: 0.5,
+    }}
+  />
+</Box>
 
       {/* SEARCH */}
 
@@ -517,9 +545,20 @@ const handleSuspend = async (
         }}
       />
 
-      <Box sx={{ overflowX: "auto" }}>
-        <AdminFilter value={filter} onChange={setFilter} />
-      </Box>
+      
+<Box sx={{ overflowX: "auto" }}>
+  <AdminFilter
+    value={filter}
+    onChange={setFilter}
+    counts={{
+      All: rows.length,
+      Pending: rows.filter((row) => row.status.toLowerCase() === "pending").length,
+      Approved: rows.filter((row) => row.status.toLowerCase() === "approved").length,
+      Rejected: rows.filter((row) => row.status.toLowerCase() === "rejected").length,
+    }}
+  />
+</Box>
+
 
       {/* TABLE */}
 
@@ -790,9 +829,36 @@ const handleSuspend = async (
 
       {/* ================= BROKER TABLE ================= */}
       <Box sx={{ display: "flex", flexDirection: "column", gap: 2, mt: 6 }}>
-        <Typography variant="h5" fontWeight={600}>
-          Broker Approval
-        </Typography>
+        
+<Box
+  sx={{
+    display: "flex",
+    justifyContent: "space-between",
+    alignItems: "center",
+    gap: 2,
+    flexWrap: "wrap",
+  }}
+>
+  <Typography variant="h5" fontWeight={600}>
+    Broker Approval
+  </Typography>
+
+  <Chip
+    label={`${brokerRows.filter(
+      (row) => row.status.toLowerCase() === "pending"
+    ).length} requests awaiting review`}
+    icon={<AccessTimeIcon />}
+    variant="outlined"
+    sx={{
+      color: "#B45309",
+      borderColor: "#FDE68A",
+      backgroundColor: "#FFFBEB",
+      fontWeight: 500,
+      borderRadius: "20px",
+      px: 0.5,
+    }}
+  />
+</Box>
 
         <TextField
           placeholder="Search brokers by name or mobile"
@@ -809,9 +875,20 @@ const handleSuspend = async (
           }}
         />
 
-        <Box sx={{ overflowX: "auto" }}>
-          <AdminFilter value={brokerFilter} onChange={setBrokerFilter} />
-        </Box>
+       
+<Box sx={{ overflowX: "auto" }}>
+  <AdminFilter
+    value={brokerFilter}
+    onChange={setBrokerFilter}
+    counts={{
+      All: brokerRows.length,
+      Pending: brokerRows.filter((row) => row.status.toLowerCase() === "pending").length,
+      Approved: brokerRows.filter((row) => row.status.toLowerCase() === "approved").length,
+      Rejected: brokerRows.filter((row) => row.status.toLowerCase() === "rejected").length,
+    }}
+  />
+</Box>
+
 
         <TableContainer component={Paper} variant="outlined">
           <Table size="small">

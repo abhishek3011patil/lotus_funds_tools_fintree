@@ -53,6 +53,14 @@ interface SupportRequest {
   submittedAt: string;
   attachmentName?: string;
   attachmentUrl?: string;
+  assignedTo?: string | null;
+  dueDate?: string | null;
+  daysLeft?: number | null;
+  latestMessage?: string;
+  latestMessageSenderType?: string;
+  latestMessageSenderName?: string;
+  latestMessageAt?: string;
+  incomingReplyCount?: number;
 }
 
 const API_URL = (import.meta.env.VITE_API_URL || "").replace(/\/$/, "");
@@ -80,6 +88,16 @@ const AdminSupportRequests: React.FC = () => {
 
   const [editStatus, setEditStatus] =
     useState<SupportRequest["status"]>("OPEN");
+
+    // Assignment and due date
+const [editAssignedTo, setEditAssignedTo] = useState("");
+const [editDueDate, setEditDueDate] = useState("");
+
+// Ticket conversation
+const [messages, setMessages] = useState<any[]>([]);
+const [newMessage, setNewMessage] = useState("");
+const [messagesLoading, setMessagesLoading] = useState(false);
+const [sendingMessage, setSendingMessage] = useState(false);
 
   const [attachmentPreviewUrl, setAttachmentPreviewUrl] = useState("");
   const [attachmentPreviewType, setAttachmentPreviewType] = useState<
@@ -161,6 +179,43 @@ const AdminSupportRequests: React.FC = () => {
         item.attachmentUrl ||
         item.attachment_url ||
         undefined,
+
+      assignedTo:
+  item.assignedTo ?? item.assigned_to ?? null,
+
+dueDate:
+  item.dueDate
+    ? String(item.dueDate).slice(0, 10)
+    : item.due_date
+    ? String(item.due_date).slice(0, 10)
+    : null,
+
+daysLeft:
+  item.daysLeft ?? item.days_left ?? null,  
+
+latestMessage:
+  item.latestMessage ?? item.latest_message ?? "",
+
+latestMessageSenderType:
+  item.latestMessageSenderType ??
+  item.latest_message_sender_type ??
+  "",
+
+latestMessageSenderName:
+  item.latestMessageSenderName ??
+  item.latest_message_sender_name ??
+  "",
+
+latestMessageAt:
+  item.latestMessageAt ??
+  item.latest_message_at ??
+  "",
+
+incomingReplyCount: Number(
+  item.incomingReplyCount ??
+  item.incoming_reply_count ??
+  0
+),
     };
   };
 
@@ -200,9 +255,15 @@ const AdminSupportRequests: React.FC = () => {
     }
   };
 
-  useEffect(() => {
+useEffect(() => {
+  fetchSupportRequests();
+
+  const interval = window.setInterval(() => {
     fetchSupportRequests();
-  }, []);
+  }, 10000);
+
+  return () => window.clearInterval(interval);
+}, []);
 
   // Search and filters
   const filteredRequests = useMemo(() => {
@@ -292,11 +353,82 @@ const AdminSupportRequests: React.FC = () => {
     }
   };
 
+  // Get due date label
+
+const getDueLabel = (request: SupportRequest) => {
+  if (
+    request.status === "RESOLVED" ||
+    request.status === "CLOSED"
+  ) {
+    return {
+      label: "Completed",
+      bgcolor: "#C9F2D8",
+      color: "#168447",
+    };
+  }
+
+  if (!request.dueDate) {
+    return {
+      label: "Not set",
+      bgcolor: "#F1F5F9",
+      color: "#64748B",
+    };
+  }
+
+  // Parse the date without timezone conversion
+  const [year, month, day] = request.dueDate
+    .slice(0, 10)
+    .split("-")
+    .map(Number);
+
+  const dueDate = new Date(year, month - 1, day);
+
+  // Get today's date at midnight
+  const today = new Date();
+  today.setHours(0, 0, 0, 0);
+
+  const days = Math.round(
+    (dueDate.getTime() - today.getTime()) / (1000 * 60 * 60 * 24)
+  );
+
+  const formattedDate = dueDate.toLocaleDateString("en-GB", {
+    day: "2-digit",
+    month: "short",
+    year: "numeric",
+  });
+
+  if (days < 0) {
+    return {
+      label: `${formattedDate} · ${Math.abs(days)} Days Overdue`,
+      bgcolor: "#FDE0E0",
+      color: "#D93636",
+    };
+  }
+
+  if (days === 0) {
+    return {
+      label: `${formattedDate} · Due Today`,
+      bgcolor: "#FFE6BD",
+      color: "#A45C00",
+    };
+  }
+
+  return {
+    label: `${formattedDate} · ${days} ${days === 1 ? "Day" : "Days"} Left`,
+    bgcolor: "#C8E5FF",
+    color: "#1769AA",
+  };
+};
+
+
   // View complaint and fetch latest details
   const handleView = async (request: SupportRequest) => {
     clearAttachmentPreview();
     setSelectedRequest(request);
     setViewDialog(true);
+    setMessages([]);
+    setNewMessage("");
+    fetchMessages(request.id);
 
     try {
       const response = await axios.get(
@@ -318,69 +450,169 @@ const AdminSupportRequests: React.FC = () => {
   };
 
   // Open edit dialog
-  const handleEdit = (request: SupportRequest) => {
-    setSelectedRequest(request);
-    setEditPriority(request.priority);
-    setEditStatus(request.status);
-    setEditDialog(true);
-  };
+const handleEdit = (request: SupportRequest) => {
+  setSelectedRequest(request);
+  setEditPriority(request.priority);
+  setEditStatus(request.status);
+  setEditAssignedTo(request.assignedTo || "");
+  setEditDueDate(request.dueDate || "");
+  setEditDialog(true);
+  setMessages([]);
+  setNewMessage("");
+  fetchMessages(request.id);
+};
+
+// Fetch ticket conversation
+const fetchMessages = async (requestId: number | string) => {
+  try {
+    setMessagesLoading(true);
+
+    const response = await axios.get(
+      `${API_URL}/admin/support/requests/${requestId}/messages`,
+      {
+        headers: getHeaders(),
+      }
+    );
+
+    const data = response.data?.data;
+
+    setMessages(Array.isArray(data) ? data : []);
+  } catch (error: any) {
+    console.error("Failed to fetch messages:", error);
+
+    setMessages([]);
+
+    showMessage(
+      error.response?.data?.message ||
+        "Failed to load conversation.",
+      "error"
+    );
+  } finally {
+    setMessagesLoading(false);
+  }
+};
+
+// Send reply to support ticket
+const handleSendMessage = async () => {
+  if (!selectedRequest || !newMessage.trim()) return;
+
+  try {
+    setSendingMessage(true);
+
+    await axios.post(
+      `${API_URL}/admin/support/requests/${selectedRequest.id}/messages`,
+      {
+        message: newMessage.trim(),
+      },
+      {
+        headers: getHeaders(),
+      }
+    );
+
+    setNewMessage("");
+
+    await fetchMessages(selectedRequest.id);
+
+    showMessage("Reply sent successfully.");
+  } catch (error: any) {
+    console.error("Failed to send reply:", error);
+
+    showMessage(
+      error.response?.data?.message ||
+        "Failed to send reply.",
+      "error"
+    );
+  } finally {
+    setSendingMessage(false);
+  }
+};
 
   // Update request in backend
-  const handleSave = async () => {
-    if (!selectedRequest) return;
 
-    try {
-      setSaving(true);
+// Update request and send admin note
+const handleSave = async () => {
+  if (!selectedRequest) return;
 
-      await axios.put(
-        `${API_URL}/admin/support/requests/${selectedRequest.id}`,
+  try {
+    setSaving(true);
+
+    // 1. Send admin note if the textbox is not empty
+    if (newMessage.trim()) {
+      await axios.post(
+        `${API_URL}/admin/support/requests/${selectedRequest.id}/messages`,
         {
-          priority: editPriority,
-          status: editStatus,
+          message: newMessage.trim(),
         },
         {
           headers: getHeaders(),
         }
       );
+    }
 
-      setRequests((prev) =>
-        prev.map((request) =>
-          String(request.id) === String(selectedRequest.id)
-            ? {
-                ...request,
-                priority: editPriority,
-                status: editStatus,
-              }
-            : request
-        )
-      );
+    // 2. Update priority, status, assignment and due date
+    await axios.put(
+      `${API_URL}/admin/support/requests/${selectedRequest.id}`,
+      {
+        priority: editPriority,
+        status: editStatus,
+        assignedTo: editAssignedTo.trim() || null,
+        dueDate: editDueDate || null,
+      },
+      {
+        headers: getHeaders(),
+      }
+    );
 
-      setSelectedRequest((prev) =>
-        prev
+    // 3. Update frontend table
+    setRequests((prev) =>
+      prev.map((request) =>
+        String(request.id) === String(selectedRequest.id)
           ? {
-              ...prev,
+              ...request,
               priority: editPriority,
               status: editStatus,
+              assignedTo: editAssignedTo.trim() || null,
+              dueDate: editDueDate || null,
             }
-          : prev
-      );
+          : request
+      )
+    );
 
-      setEditDialog(false);
-      setSelectedRequest(null);
+    setSelectedRequest((prev) =>
+      prev
+        ? {
+            ...prev,
+            priority: editPriority,
+            status: editStatus,
+            assignedTo: editAssignedTo.trim() || null,
+            dueDate: editDueDate || null,
+          }
+        : prev
+    );
 
-      showMessage("Support request updated successfully.");
-    } catch (error: any) {
-      console.error("Failed to update support request:", error);
+    setNewMessage("");
+    setEditDialog(false);
+    setSelectedRequest(null);
 
-      showMessage(
-        error.response?.data?.message ||
-          "Failed to update support request.",
-        "error"
-      );
-    } finally {
-      setSaving(false);
-    }
-  };
+    showMessage(
+      newMessage.trim()
+        ? "Admin note sent and support request updated successfully."
+        : "Support request updated successfully."
+    );
+
+  } catch (error: any) {
+    console.error("Failed to update support request:", error);
+
+    showMessage(
+      error.response?.data?.message ||
+        "Failed to update support request.",
+      "error"
+    );
+  } finally {
+    setSaving(false);
+  }
+};
+
 
   // Resolve complaint through backend
   const handleResolve = async (request: SupportRequest) => {
@@ -819,21 +1051,24 @@ const handleExport = () => {
           backgroundColor: "#FFFFFF",
         }}
       >
-        <Table sx={{ minWidth: 1100 }}>
+        <Table sx={{ minWidth: 1550 }}>
           <TableHead>
             <TableRow sx={{ backgroundColor: "#EDF2F7" }}>
               {[
-                "SR. NO.",
-                "TICKET ID",
-                "USER TYPE",
-                "SENDER NAME",
-                "COMPLAINT / ISSUE",
-                "ATTACHMENT",
-                "PRIORITY",
-                "STATUS",
-                "SUBMITTED AT",
-                "ACTION",
-              ].map((heading) => (
+  "SR. NO.",
+  "TICKET ID",
+  "USER TYPE",
+  "SENDER NAME",
+  "COMPLAINT / ISSUE",
+  "ATTACHMENT",
+  "ASSIGNED TO",
+  "DUE IN",
+  "PRIORITY",
+  "STATUS",
+  "SUBMITTED AT",
+  "DETAILS",
+  "ACTION",
+].map((heading) => (
                 <TableCell
                   key={heading}
                   sx={{
@@ -853,7 +1088,7 @@ const handleExport = () => {
           <TableBody>
             {loading ? (
               <TableRow>
-                <TableCell colSpan={10} align="center" sx={{ py: 5 }}>
+                <TableCell colSpan={12} align="center" sx={{ py: 5 }}>
                   <CircularProgress size={28} />
                   <Typography
                     sx={{ mt: 1, fontSize: 13, color: "#64748B" }}
@@ -897,16 +1132,54 @@ const handleExport = () => {
                     {request.senderName}
                   </TableCell>
 
-                  <TableCell
-                    sx={{
-                      minWidth: 220,
-                      maxWidth: 250,
-                      fontWeight: 500,
-                      whiteSpace: "normal",
-                    }}
-                  >
-                    {request.complaint}
-                  </TableCell>
+<TableCell
+  sx={{
+    minWidth: 250,
+    maxWidth: 280,
+    whiteSpace: "normal",
+  }}
+>
+  <Stack spacing={0.7}>
+    <Typography fontSize={13} fontWeight={600}>
+      {request.complaint}
+    </Typography>
+
+    {Number(request.incomingReplyCount || 0) > 0 && (
+      <>
+        <Chip
+          label="New Reply"
+          size="small"
+          sx={{
+            width: "fit-content",
+            height: 22,
+            bgcolor: "#FFF0C2",
+            color: "#A66A00",
+            fontWeight: 700,
+            fontSize: 10,
+          }}
+        />
+
+        <Typography
+          fontSize={11}
+          color="#64748B"
+          sx={{
+            bgcolor: "#FFF8E5",
+            p: 1,
+            borderRadius: 1.5,
+            overflow: "hidden",
+            textOverflow: "ellipsis",
+            display: "-webkit-box",
+            WebkitLineClamp: 2,
+            WebkitBoxOrient: "vertical",
+          }}
+        >
+          ↳ {request.latestMessageSenderType} replied:{" "}
+          {request.latestMessage}
+        </Typography>
+      </>
+    )}
+  </Stack>
+</TableCell>
 
                   <TableCell sx={{ minWidth: 150 }}>
                     {request.attachmentName ? (
@@ -935,6 +1208,43 @@ const handleExport = () => {
                       </Typography>
                     )}
                   </TableCell>
+
+                  {/* Assigned To */}
+<TableCell sx={{ minWidth: 145 }}>
+  <Chip
+    label={request.assignedTo || "Unassigned"}
+    size="small"
+    sx={{
+      bgcolor: request.assignedTo ? "#E8EFFF" : "#F1F5F9",
+      color: request.assignedTo ? "#3157B7" : "#64748B",
+      fontWeight: 600,
+      fontSize: 11,
+      borderRadius: "20px",
+      maxWidth: 145,
+    }}
+  />
+</TableCell>
+{/* Due In */}
+<TableCell sx={{ minWidth: 130 }}>
+  {(() => {
+    const due = getDueLabel(request);
+
+    return (
+      <Chip
+        label={due.label}
+        size="small"
+        sx={{
+          bgcolor: due.bgcolor,
+          color: due.color,
+          fontWeight: 600,
+          fontSize: 11,
+          borderRadius: "20px",
+          whiteSpace: "nowrap",
+        }}
+      />
+    );
+  })()}
+</TableCell>
 
                   <TableCell>
                     <Chip
@@ -972,50 +1282,82 @@ const handleExport = () => {
                     {request.submittedAt}
                   </TableCell>
 
-                  <TableCell>
-                    <Stack direction="row" alignItems="center" spacing={0.3}>
-                      <Button
-                        size="small"
-                        onClick={() => handleView(request)}
-                        sx={{
-                          textTransform: "none",
-                          minWidth: "auto",
-                          color: "#435F9D",
-                          fontWeight: 600,
-                        }}
-                      >
-                        View
-                      </Button>
+{/* Details Column */}
+<TableCell sx={{ minWidth: 100 }}>
+  <Button
+    size="small"
+    onClick={() => handleView(request)}
+    startIcon={<VisibilityOutlinedIcon />}
+    sx={{
+      textTransform: "none",
+      color: "#435F9D",
+      fontWeight: 600,
+    }}
+  >
+    View
+  </Button>
+</TableCell>
 
-                      {request.status !== "RESOLVED" &&
-                        request.status !== "CLOSED" && (
-                          <Tooltip title="Resolve complaint">
-                            <IconButton
-                              size="small"
-                              onClick={() => handleResolve(request)}
-                              sx={{ color: "#269B60" }}
-                            >
-                              <CheckCircleOutlineIcon fontSize="small" />
-                            </IconButton>
-                          </Tooltip>
-                        )}
+{/* Action Column */}
+<TableCell sx={{ minWidth: 140 }}>
+<Button
+  size="small"
+  variant="contained"
+  onClick={() => handleEdit(request)}
+  sx={{
+    textTransform: "none",
+    fontSize: 12,
+    borderRadius: "8px",
+    boxShadow: "none",
+    whiteSpace: "nowrap",
 
-                      <Tooltip title="Edit complaint">
-                        <IconButton
-                          size="small"
-                          onClick={() => handleEdit(request)}
-                          sx={{ color: "#435F9D" }}
-                        >
-                          <EditOutlinedIcon fontSize="small" />
-                        </IconButton>
-                      </Tooltip>
-                    </Stack>
-                  </TableCell>
+    backgroundColor:
+      Number(request.incomingReplyCount || 0) > 0
+        ? "#E99500"
+        : "#4F6CF8",
+
+    color: "#FFFFFF",
+
+    "&:hover": {
+      backgroundColor:
+        Number(request.incomingReplyCount || 0) > 0
+          ? "#CC8000"
+          : "#3D58DC",
+      boxShadow: "none",
+    },
+  }}
+>
+  <Stack direction="row" spacing={1} alignItems="center">
+    <EditOutlinedIcon sx={{ fontSize: 16 }} />
+
+    Reply / Update
+
+    {Number(request.incomingReplyCount || 0) > 0 && (
+      <Box
+        sx={{
+          bgcolor: "#FFFFFF",
+          color: "#A66A00",
+          borderRadius: "50%",
+          width: 20,
+          height: 20,
+          display: "flex",
+          alignItems: "center",
+          justifyContent: "center",
+          fontSize: 11,
+          fontWeight: 700,
+        }}
+      >
+        {request.incomingReplyCount}
+      </Box>
+    )}
+  </Stack>
+</Button>
+</TableCell>
                 </TableRow>
               ))
             ) : (
               <TableRow>
-                <TableCell colSpan={10} align="center" sx={{ py: 5 }}>
+                <TableCell colSpan={12} align="center" sx={{ py: 5 }}>
                   <Typography color="text.secondary">
                     No support requests found.
                   </Typography>
@@ -1446,82 +1788,328 @@ const handleExport = () => {
 
 
       {/* Edit Complaint Dialog */}
-      <Dialog
-        open={editDialog}
-        onClose={() => !saving && setEditDialog(false)}
-        fullWidth
-        maxWidth="xs"
-      >
-        <DialogTitle sx={{ fontWeight: 600 }}>
-          Update Support Request
-        </DialogTitle>
+   
+{/* Reply / Update Dialog */}
+<Dialog
+  open={editDialog}
+  onClose={() => !saving && setEditDialog(false)}
+  fullWidth
+  maxWidth="sm"
+  fullScreen={false}
+  sx={{
+    "& .MuiDialog-container": {
+      alignItems: { xs: "flex-end", sm: "center" },
+    },
+  }}
+  PaperProps={{
+    sx: {
+      borderRadius: { xs: "20px 20px 0 0", sm: "20px" },
+      m: 0,
+      width: "100%",
+      maxWidth: { xs: "100%", sm: "600px" },
+      maxHeight: { xs: "92vh", sm: "92vh" },
+      display: "flex",
+      flexDirection: "column",
+    },
+  }}
+>
+  <DialogTitle
+    sx={{
+      display: "flex",
+      justifyContent: "space-between",
+      alignItems: "flex-start",
+      borderBottom: "1px solid #E5E7EB",
+      pb: 2,
+    }}
+  >
+    <Box>
+      <Typography fontSize={13} color="#64748B" fontWeight={600}>
+        #{selectedRequest?.ticketId} · {selectedRequest?.userType}: {selectedRequest?.senderName}
+      </Typography>
+      <Typography fontSize={19} fontWeight={700} color="#111827" mt={0.5}>
+        {selectedRequest?.complaint}
+      </Typography>
+    </Box>
 
-        <DialogContent>
-          {selectedRequest && (
-            <Stack spacing={2.5} sx={{ mt: 1 }}>
-              <Typography color="text.secondary" fontSize={14}>
-                Ticket ID: {selectedRequest.ticketId}
-              </Typography>
+    <IconButton
+      onClick={() => setEditDialog(false)}
+      disabled={saving}
+      size="small"
+    >
+      <CloseIcon />
+    </IconButton>
+  </DialogTitle>
 
-              <TextField
-                select
-                fullWidth
-                label="Priority"
-                value={editPriority}
-                onChange={(e) =>
-                  setEditPriority(
-                    e.target.value as SupportRequest["priority"]
-                  )
-                }
-              >
-                <MenuItem value="HIGH">High</MenuItem>
-                <MenuItem value="MEDIUM">Medium</MenuItem>
-                <MenuItem value="LOW">Low</MenuItem>
-              </TextField>
+  <DialogContent dividers sx={{ p: 2.5 }}>
+    {selectedRequest && (
+      <Stack spacing={2.5}>
 
-              <TextField
-                select
-                fullWidth
-                label="Status"
-                value={editStatus}
-                onChange={(e) =>
-                  setEditStatus(
-                    e.target.value as SupportRequest["status"]
-                  )
-                }
-              >
-                <MenuItem value="OPEN">Open</MenuItem>
-                <MenuItem value="IN PROGRESS">In Progress</MenuItem>
-                <MenuItem value="RESOLVED">Resolved</MenuItem>
-                <MenuItem value="CLOSED">Closed</MenuItem>
-              </TextField>
-            </Stack>
-          )}
-        </DialogContent>
+        {/* Conversation Thread */}
+        <Box>
+          <Stack direction="row" justifyContent="space-between" mb={1}>
+            <Typography fontSize={12} fontWeight={700} color="#64748B">
+              CONVERSATION THREAD ({messages.length})
+            </Typography>
+          </Stack>
 
-        <DialogActions sx={{ p: 2 }}>
-          <Button
-            onClick={() => setEditDialog(false)}
-            disabled={saving}
-            sx={{ textTransform: "none", color: "#64748B" }}
-          >
-            Cancel
-          </Button>
-
-          <Button
-            variant="contained"
-            onClick={handleSave}
-            disabled={saving}
+          <Paper
+            elevation={0}
             sx={{
-              textTransform: "none",
-              backgroundColor: "#4F6CF8",
-              "&:hover": { backgroundColor: "#3D58DC" },
+              p: 1.5,
+              bgcolor: "#F8FAFC",
+              border: "1px solid #E2E8F0",
+              borderRadius: 2,
+              maxHeight: 190,
+              overflowY: "auto",
             }}
           >
-            {saving ? "Saving..." : "Save Changes"}
-          </Button>
-        </DialogActions>
-      </Dialog>
+            {messagesLoading ? (
+              <Box display="flex" justifyContent="center" py={2}>
+                <CircularProgress size={22} />
+              </Box>
+            ) : messages.length > 0 ? (
+              <Stack spacing={1.2}>
+                {messages.map((message, index) => {
+                  const sender =
+                    message.senderName ||
+                    message.sender_name ||
+                    message.senderType ||
+                    message.sender_type ||
+                    "User";
+
+                  const messageText =
+                    message.message || message.content || "";
+
+                  const date =
+                    message.createdAt ||
+                    message.created_at;
+
+                  return (
+                    <Box
+                      key={message.id || index}
+                      sx={{
+                        p: 1.3,
+                        bgcolor: "#FFFFFF",
+                        border: "1px solid #D8F0E7",
+                        borderRadius: 2,
+                      }}
+                    >
+                      <Stack
+                        direction="row"
+                        justifyContent="space-between"
+                        flexWrap="wrap"
+                        gap={0.5}
+                      >
+                        <Typography
+                          fontSize={11}
+                          fontWeight={700}
+                          color="#168447"
+                        >
+                          {sender}
+                        </Typography>
+
+                        <Typography fontSize={10} color="#94A3B8">
+                          {date ? new Date(date).toLocaleString() : ""}
+                        </Typography>
+                      </Stack>
+
+                      <Typography
+                        fontSize={12}
+                        color="#334155"
+                        mt={0.7}
+                        sx={{ whiteSpace: "pre-wrap", overflowWrap: "anywhere" }}
+                      >
+                        {messageText}
+                      </Typography>
+                    </Box>
+                  );
+                })}
+              </Stack>
+            ) : (
+              <Typography
+                textAlign="center"
+                fontSize={12}
+                color="#94A3B8"
+                py={2}
+              >
+                No conversation messages yet.
+              </Typography>
+            )}
+          </Paper>
+        </Box>
+
+        {/* Assign To */}
+        <Box>
+          <Typography fontSize={12} fontWeight={700} color="#475569" mb={1}>
+            1. ASSIGN TO
+          </Typography>
+
+          <TextField
+            select
+            fullWidth
+            size="small"
+            value={editAssignedTo}
+            onChange={(e) => setEditAssignedTo(e.target.value)}
+          >
+            <MenuItem value="">Unassigned</MenuItem>
+            <MenuItem value="Developer">Developer</MenuItem>
+            <MenuItem value="Admin">Admin</MenuItem>
+            <MenuItem value="Content Employee">Content Employee</MenuItem>
+            <MenuItem value="Compliance Team">Compliance Team</MenuItem>
+          </TextField>
+        </Box>
+
+        {/* Due Date */}
+        <Box>
+          <Typography fontSize={12} fontWeight={700} color="#475569" mb={1}>
+            2. DUE DATE & DAYS TO COMPLETE
+          </Typography>
+
+          <Stack direction="row" spacing={1} flexWrap="wrap" useFlexGap mb={1.2}>
+            {[1, 2, 3, 5, 7].map((days) => {
+              const date = new Date();
+              date.setDate(date.getDate() + days);
+              const dateValue = [
+                date.getFullYear(),
+                String(date.getMonth() + 1).padStart(2, "0"),
+                String(date.getDate()).padStart(2, "0"),
+              ].join("-");
+
+              return (
+                <Button
+                  key={days}
+                  size="small"
+                  variant={editDueDate === dateValue ? "contained" : "outlined"}
+                  onClick={() => setEditDueDate(dateValue)}
+                  sx={{
+                    flex: "1 1 65px",
+                    minWidth: 65,
+                    borderRadius: 2,
+                    textTransform: "none",
+                    color: editDueDate === dateValue ? "#FFFFFF" : "#475569",
+                    borderColor: "#E2E8F0",
+                    bgcolor: editDueDate === dateValue ? "#4F6CF8" : "#FFFFFF",
+                    "&:hover": {
+                      bgcolor: editDueDate === dateValue ? "#3D58DC" : "#F1F5F9",
+                    },
+                  }}
+                >
+                  {days} {days === 1 ? "Day" : "Days"}
+                </Button>
+              );
+            })}
+          </Stack>
+
+          <TextField
+            fullWidth
+            size="small"
+            type="date"
+            value={editDueDate}
+            onChange={(e) => setEditDueDate(e.target.value)}
+            InputLabelProps={{ shrink: true }}
+          />
+        </Box>
+
+        {/* Status */}
+        <Box>
+          <Typography fontSize={12} fontWeight={700} color="#475569" mb={1}>
+            3. STATUS
+          </Typography>
+
+          <Stack direction="row" spacing={1}>
+            {(["IN PROGRESS", "RESOLVED", "CLOSED"] as const).map((status) => (
+              <Button
+                key={status}
+                fullWidth
+                size="small"
+                variant={editStatus === status ? "contained" : "outlined"}
+                onClick={() => setEditStatus(status)}
+                sx={{
+                  borderRadius: 2,
+                  fontSize: 10,
+                  fontWeight: 700,
+                  minWidth: 0,
+                  px: 0.5,
+                  color: editStatus === status ? "#FFFFFF" : "#475569",
+                  bgcolor: editStatus === status ? "#405DE6" : "#FFFFFF",
+                  borderColor: "#E2E8F0",
+                  "&:hover": {
+                    bgcolor: editStatus === status ? "#3049C5" : "#F1F5F9",
+                  },
+                }}
+              >
+                {status}
+              </Button>
+            ))}
+          </Stack>
+        </Box>
+
+        {/* Reply */}
+        <Box>
+          <Typography fontSize={12} fontWeight={700} color="#475569" mb={1}>
+            4. SEND RESOLUTION NOTE / REPLY
+          </Typography>
+
+          <Stack direction="row" spacing={1} mb={1}>
+            <Chip
+              size="small"
+              label="Work Started"
+              onClick={() => setNewMessage("We have started working on your issue. We will update you shortly.")}
+              sx={{ bgcolor: "#EFF6FF", color: "#3157B7", fontSize: 10 }}
+            />
+            <Chip
+              size="small"
+              label="Issue Resolved"
+              onClick={() => {
+                setNewMessage("Your issue has been resolved. Please verify and let us know if you need further assistance.");
+                setEditStatus("RESOLVED");
+              }}
+              sx={{ bgcolor: "#E7F8EF", color: "#168447", fontSize: 10 }}
+            />
+          </Stack>
+
+          <TextField
+            fullWidth
+            multiline
+            minRows={3}
+            maxRows={5}
+            placeholder={`Write a resolution note or reply to ${selectedRequest.senderName}...`}
+            value={newMessage}
+            onChange={(e) => setNewMessage(e.target.value)}
+          />
+        </Box>
+      </Stack>
+    )}
+  </DialogContent>
+
+  <DialogActions sx={{ p: 2 }}>
+    <Button
+      onClick={() => setEditDialog(false)}
+      disabled={saving}
+      sx={{ textTransform: "none", color: "#64748B" }}
+    >
+      Cancel
+    </Button>
+
+    <Button
+      variant="contained"
+      onClick={handleSave}
+      disabled={saving}
+      startIcon={
+        saving ? <CircularProgress size={15} color="inherit" /> : <CheckCircleOutlineIcon />
+      }
+      sx={{
+        textTransform: "none",
+        borderRadius: 2,
+        bgcolor: "#16A765",
+        "&:hover": { bgcolor: "#128653" },
+      }}
+    >
+      {saving ? "Saving..." : "Save & Send Update"}
+    </Button>
+  </DialogActions>
+</Dialog>
+
 
       {/* Snackbar */}
       <Snackbar

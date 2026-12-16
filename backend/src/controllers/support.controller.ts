@@ -4,6 +4,140 @@ import { pool } from "../db";
 import type { AuthRequest } from "../middlewares/auth.middleware";
 
 // --------------------------------------------------
+// SHARED HELPERS
+// --------------------------------------------------
+
+
+const getActorDetails = async (userId: string) => {
+  // First check company_users (Admin / Superadmin / Employee)
+  const adminResult = await pool.query(
+    `SELECT id, username, role
+     FROM company_users
+     WHERE id = $1`,
+    [userId]
+  );
+
+  if (adminResult.rows.length > 0) {
+    const admin = adminResult.rows[0];
+    const role = String(admin.role).trim().toUpperCase();
+
+    return {
+      id: admin.id,
+      name: admin.username,
+      role,
+      senderType: "ADMIN",
+      isAdmin: ["ADMIN", "SUPERADMIN"].includes(role),
+    };
+  }
+
+  // Otherwise check users (Client / RA / Broker)
+  const result = await pool.query(
+    `SELECT id, name, role
+     FROM users
+     WHERE id = $1`,
+    [userId]
+  );
+
+  if (result.rows.length === 0) return null;
+
+  const user = result.rows[0];
+  const role = String(user.role).trim().toUpperCase();
+
+  const roleMap: Record<string, string> = {
+    RESEARCH_ANALYST: "RA",
+    RA: "RA",
+    BROKER: "BROKER",
+    CLIENT: "CLIENT",
+  };
+
+  return {
+    id: user.id,
+    name: user.name,
+    role,
+    senderType: roleMap[role] || null,
+    isAdmin: false,
+  };
+};
+
+
+
+const supportRequestSelect = `
+  id,
+  '#' || LPAD(id::text, 5, '0') AS "ticketId",
+  user_type AS "userType",
+  sender_name AS "senderName",
+  user_id AS "userId",
+  complaint,
+  category,
+  description,
+  priority,
+  status,
+  assigned_to AS "assignedTo",
+  due_date AS "dueDate",
+
+  CASE
+    WHEN due_date IS NULL THEN NULL
+    ELSE due_date - CURRENT_DATE
+  END AS "daysLeft",
+
+  attachment_name AS "attachmentName",
+  attachment_url AS "attachmentUrl",
+  created_at AS "submittedAt",
+  updated_at AS "updatedAt",
+
+  -- Latest conversation message
+  (
+    SELECT m.message
+    FROM support_request_messages m
+    WHERE m.support_request_id = support_requests.id
+    ORDER BY m.created_at DESC, m.id DESC
+    LIMIT 1
+  ) AS "latestMessage",
+
+  (
+    SELECT m.sender_type
+    FROM support_request_messages m
+    WHERE m.support_request_id = support_requests.id
+    ORDER BY m.created_at DESC, m.id DESC
+    LIMIT 1
+  ) AS "latestMessageSenderType",
+
+  (
+    SELECT m.sender_name
+    FROM support_request_messages m
+    WHERE m.support_request_id = support_requests.id
+    ORDER BY m.created_at DESC, m.id DESC
+    LIMIT 1
+  ) AS "latestMessageSenderName",
+
+  (
+    SELECT m.created_at
+    FROM support_request_messages m
+    WHERE m.support_request_id = support_requests.id
+    ORDER BY m.created_at DESC, m.id DESC
+    LIMIT 1
+  ) AS "latestMessageAt",
+
+  -- Incoming replies received after the latest Admin response
+  (
+    SELECT COUNT(*)
+    FROM support_request_messages m
+    WHERE m.support_request_id = support_requests.id
+      AND UPPER(m.sender_type) IN ('RA', 'CLIENT', 'BROKER')
+      AND m.created_at > COALESCE(
+        (
+          SELECT MAX(admin_msg.created_at)
+          FROM support_request_messages admin_msg
+          WHERE admin_msg.support_request_id = support_requests.id
+            AND UPPER(admin_msg.sender_type) = 'ADMIN'
+        ),
+        '-infinity'::timestamp
+      )
+  ) AS "incomingReplyCount"
+`;
+
+
+// --------------------------------------------------
 // GET ALL SUPPORT REQUESTS - ADMIN
 // --------------------------------------------------
 
@@ -12,7 +146,7 @@ export const getAllSupportRequests = async (
   res: Response
 ) => {
   try {
-    const { search, status, priority, userType } = req.query;
+    const { search, status, priority, userType, assignedTo } = req.query;
 
     const conditions: string[] = [];
     const values: any[] = [];
@@ -25,6 +159,7 @@ export const getAllSupportRequests = async (
           OR complaint ILIKE $${values.length}
           OR description ILIKE $${values.length}
           OR id::text ILIKE $${values.length}
+          OR assigned_to ILIKE $${values.length}
         )
       `);
     }
@@ -44,6 +179,11 @@ export const getAllSupportRequests = async (
       conditions.push(`user_type = $${values.length}`);
     }
 
+    if (assignedTo) {
+      values.push(String(assignedTo).trim());
+      conditions.push(`assigned_to = $${values.length}`);
+    }
+
     const whereClause = conditions.length
       ? `WHERE ${conditions.join(" AND ")}`
       : "";
@@ -51,20 +191,7 @@ export const getAllSupportRequests = async (
     const result = await pool.query(
       `
       SELECT
-        id,
-        '#' || LPAD(id::text, 5, '0') AS "ticketId",
-        user_type AS "userType",
-        sender_name AS "senderName",
-        user_id AS "userId",
-        complaint,
-        category,
-        description,
-        priority,
-        status,
-        attachment_name AS "attachmentName",
-        attachment_url AS "attachmentUrl",
-        created_at AS "submittedAt",
-        updated_at AS "updatedAt"
+        ${supportRequestSelect}
       FROM support_requests
       ${whereClause}
       ORDER BY created_at DESC
@@ -87,7 +214,6 @@ export const getAllSupportRequests = async (
   }
 };
 
-
 // --------------------------------------------------
 // GET SINGLE SUPPORT REQUEST - ADMIN
 // --------------------------------------------------
@@ -108,21 +234,7 @@ export const getSupportRequestById = async (
 
     const result = await pool.query(
       `
-      SELECT
-        id,
-        '#' || LPAD(id::text, 5, '0') AS "ticketId",
-        user_type AS "userType",
-        sender_name AS "senderName",
-        user_id AS "userId",
-        complaint,
-        category,
-        description,
-        priority,
-        status,
-        attachment_name AS "attachmentName",
-        attachment_url AS "attachmentUrl",
-        created_at AS "submittedAt",
-        updated_at AS "updatedAt"
+      SELECT ${supportRequestSelect}
       FROM support_requests
       WHERE id = $1
       `,
@@ -151,9 +263,9 @@ export const getSupportRequestById = async (
   }
 };
 
-
 // --------------------------------------------------
 // UPDATE SUPPORT REQUEST - ADMIN
+// Supports status, priority, assignment and due date
 // --------------------------------------------------
 
 export const updateSupportRequest = async (
@@ -162,7 +274,7 @@ export const updateSupportRequest = async (
 ) => {
   try {
     const id = Number(req.params.id);
-    const { status, priority } = req.body;
+    const { status, priority, assignedTo, dueDate } = req.body;
 
     if (!Number.isSafeInteger(id) || id <= 0) {
       return res.status(400).json({
@@ -180,15 +292,32 @@ export const updateSupportRequest = async (
 
     const validPriorities = ["HIGH", "MEDIUM", "LOW"];
 
-    if (status === undefined && priority === undefined) {
+    const hasAssignedTo = Object.prototype.hasOwnProperty.call(
+      req.body,
+      "assignedTo"
+    );
+
+    const hasDueDate = Object.prototype.hasOwnProperty.call(
+      req.body,
+      "dueDate"
+    );
+
+    if (
+      status === undefined &&
+      priority === undefined &&
+      !hasAssignedTo &&
+      !hasDueDate
+    ) {
       return res.status(400).json({
         success: false,
-        message: "Please provide status or priority",
+        message: "Please provide at least one field to update",
       });
     }
 
     const selectedStatus =
-      status !== undefined ? String(status).trim().toUpperCase() : undefined;
+      status !== undefined
+        ? String(status).trim().toUpperCase()
+        : undefined;
 
     const selectedPriority =
       priority !== undefined
@@ -215,6 +344,55 @@ export const updateSupportRequest = async (
       });
     }
 
+    let selectedAssignedTo: string | null | undefined;
+
+    if (hasAssignedTo) {
+      if (assignedTo === null || assignedTo === "") {
+        selectedAssignedTo = null;
+      } else if (
+        typeof assignedTo === "string" &&
+        assignedTo.trim().length > 0 &&
+        assignedTo.trim().length <= 100
+      ) {
+        selectedAssignedTo = assignedTo.trim();
+      } else {
+        return res.status(400).json({
+          success: false,
+          message: "Invalid assigned team or employee",
+        });
+      }
+    }
+
+    let selectedDueDate: string | null | undefined;
+
+    if (hasDueDate) {
+      if (dueDate === null || dueDate === "") {
+        selectedDueDate = null;
+      } else if (
+        typeof dueDate === "string" &&
+        /^\d{4}-\d{2}-\d{2}$/.test(dueDate)
+      ) {
+        const parsedDate = new Date(`${dueDate}T00:00:00.000Z`);
+
+        if (
+          Number.isNaN(parsedDate.getTime()) ||
+          parsedDate.toISOString().slice(0, 10) !== dueDate
+        ) {
+          return res.status(400).json({
+            success: false,
+            message: "Invalid due date",
+          });
+        }
+
+        selectedDueDate = dueDate;
+      } else {
+        return res.status(400).json({
+          success: false,
+          message: "Due date must be in YYYY-MM-DD format",
+        });
+      }
+    }
+
     const fields: string[] = [];
     const values: any[] = [];
 
@@ -226,6 +404,16 @@ export const updateSupportRequest = async (
     if (selectedPriority !== undefined) {
       values.push(selectedPriority);
       fields.push(`priority = $${values.length}`);
+    }
+
+    if (hasAssignedTo) {
+      values.push(selectedAssignedTo);
+      fields.push(`assigned_to = $${values.length}`);
+    }
+
+    if (hasDueDate) {
+      values.push(selectedDueDate);
+      fields.push(`due_date = $${values.length}`);
     }
 
     fields.push("updated_at = CURRENT_TIMESTAMP");
@@ -242,6 +430,12 @@ export const updateSupportRequest = async (
         '#' || LPAD(id::text, 5, '0') AS "ticketId",
         status,
         priority,
+        assigned_to AS "assignedTo",
+        due_date AS "dueDate",
+        CASE
+          WHEN due_date IS NULL THEN NULL
+          ELSE due_date - CURRENT_DATE
+        END AS "daysLeft",
         updated_at AS "updatedAt"
       `,
       values
@@ -269,7 +463,6 @@ export const updateSupportRequest = async (
   }
 };
 
-
 // --------------------------------------------------
 // CREATE SUPPORT REQUEST - RA, BROKER, CLIENT
 // --------------------------------------------------
@@ -290,7 +483,6 @@ export const createSupportRequest = async (
 
     const { complaint, category, description, priority } = req.body;
 
-    // Validate required fields
     if (
       typeof complaint !== "string" ||
       !complaint.trim() ||
@@ -318,7 +510,6 @@ export const createSupportRequest = async (
       });
     }
 
-    // Get the actual user details from the database
     const userResult = await pool.query(
       `
       SELECT id, name, role
@@ -338,7 +529,6 @@ export const createSupportRequest = async (
     const user = userResult.rows[0];
     const role = String(user.role).trim().toUpperCase();
 
-    // Map application roles to support user types
     const roleMap: Record<string, string> = {
       RESEARCH_ANALYST: "RA",
       RA: "RA",
@@ -355,7 +545,6 @@ export const createSupportRequest = async (
       });
     }
 
-    // Optional attachment uploaded through existing Multer middleware
     const attachmentName = req.file?.originalname || null;
 
     const attachmentUrl = req.file
@@ -377,19 +566,7 @@ export const createSupportRequest = async (
       )
       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
       RETURNING
-        id,
-        '#' || LPAD(id::text, 5, '0') AS "ticketId",
-        user_type AS "userType",
-        sender_name AS "senderName",
-        complaint,
-        category,
-        description,
-        priority,
-        status,
-        attachment_name AS "attachmentName",
-        attachment_url AS "attachmentUrl",
-        created_at AS "submittedAt",
-        updated_at AS "updatedAt"
+        ${supportRequestSelect}
       `,
       [
         user.id,
@@ -419,10 +596,10 @@ export const createSupportRequest = async (
   }
 };
 
-
 // --------------------------------------------------
 // GET MY SUPPORT REQUESTS - RA, BROKER, CLIENT
 // --------------------------------------------------
+
 
 export const getMySupportRequests = async (
   req: AuthRequest,
@@ -441,21 +618,24 @@ export const getMySupportRequests = async (
     const result = await pool.query(
       `
       SELECT
-        id,
-        '#' || LPAD(id::text, 5, '0') AS "ticketId",
-        user_type AS "userType",
-        sender_name AS "senderName",
-        complaint,
-        category,
-        description,
-        priority,
-        status,
-        attachment_name AS "attachmentName",
-        attachment_url AS "attachmentUrl",
-        created_at AS "submittedAt",
-        updated_at AS "updatedAt"
+        ${supportRequestSelect},
+      (
+  SELECT message
+  FROM support_request_messages m
+  WHERE m.support_request_id = support_requests.id
+    AND UPPER(m.sender_type) = 'ADMIN'
+    AND m.created_at > COALESCE(
+      support_requests.admin_reply_viewed_at,
+      '-infinity'::timestamp
+    )
+  ORDER BY m.created_at DESC, m.id DESC
+  LIMIT 1
+) AS "latestAdminNote"
+
       FROM support_requests
+
       WHERE user_id = $1
+
       ORDER BY created_at DESC
       `,
       [userId]
@@ -475,6 +655,333 @@ export const getMySupportRequests = async (
     });
   }
 };
+
+
+// --------------------------------------------------
+// GET SUPPORT REQUEST CONVERSATION
+// ADMIN, RA, BROKER, CLIENT
+// --------------------------------------------------
+
+export const getSupportRequestMessages = async (
+  req: AuthRequest,
+  res: Response
+) => {
+  try {
+    const userId = req.user?.id;
+    console.log("Logged-in user ID:", userId);
+    const id = Number(req.params.id);
+
+    if (!userId) {
+      return res.status(401).json({
+        success: false,
+        message: "User not authenticated",
+      });
+    }
+
+    if (!Number.isSafeInteger(id) || id <= 0) {
+      return res.status(400).json({
+        success: false,
+        message: "Invalid support request ID",
+      });
+    }
+
+    const actor = await getActorDetails(userId);
+
+    if (!actor) {
+      return res.status(404).json({
+        success: false,
+        message: "User not found",
+      });
+    }
+
+    if (!actor.senderType) {
+      return res.status(403).json({
+        success: false,
+        message: "You are not allowed to view this conversation",
+      });
+    }
+
+    // Mark the latest Admin reply as viewed by the ticket owner
+if (!actor.isAdmin) {
+  await pool.query(
+    `
+    UPDATE support_requests
+    SET admin_reply_viewed_at = (
+      SELECT MAX(created_at)
+      FROM support_request_messages
+      WHERE support_request_id = $1
+        AND UPPER(sender_type) = 'ADMIN'
+    )
+    WHERE id = $1
+      AND user_id = $2
+      AND EXISTS (
+        SELECT 1
+        FROM support_request_messages
+        WHERE support_request_id = $1
+          AND UPPER(sender_type) = 'ADMIN'
+      )
+    `,
+    [id, userId]
+  );
+}
+
+    // Mark the latest Admin reply as viewed by the ticket owner
+if (!actor.isAdmin) {
+  await pool.query(
+    `
+    UPDATE support_requests
+    SET admin_reply_viewed_at = (
+      SELECT MAX(created_at)
+      FROM support_request_messages
+      WHERE support_request_id = $1
+        AND UPPER(sender_type) = 'ADMIN'
+    )
+    WHERE id = $1
+      AND user_id = $2
+      AND EXISTS (
+        SELECT 1
+        FROM support_request_messages
+        WHERE support_request_id = $1
+          AND UPPER(sender_type) = 'ADMIN'
+      )
+    `,
+    [id, userId]
+  );
+}
+    const ticketResult = await pool.query(
+      `
+      SELECT id, user_id
+      FROM support_requests
+      WHERE id = $1
+      `,
+      [id]
+    );
+
+    if (ticketResult.rows.length === 0) {
+      return res.status(404).json({
+        success: false,
+        message: "Support request not found",
+      });
+    }
+
+    const ticket = ticketResult.rows[0];
+
+    if (
+      !actor.isAdmin &&
+      String(ticket.user_id) !== String(userId)
+    ) {
+      return res.status(403).json({
+        success: false,
+        message: "You are not allowed to view this conversation",
+      });
+    }
+
+    const result = await pool.query(
+      `
+      SELECT
+        id,
+        support_request_id AS "supportRequestId",
+        sender_user_id AS "senderUserId",
+        sender_type AS "senderType",
+        sender_name AS "senderName",
+        message,
+        created_at AS "createdAt"
+      FROM support_request_messages
+      WHERE support_request_id = $1
+      ORDER BY created_at ASC, id ASC
+      `,
+      [id]
+    );
+
+    return res.status(200).json({
+      success: true,
+      message: "Support request conversation fetched successfully",
+      data: result.rows,
+    });
+  } catch (error) {
+    console.error("Get support request messages error:", error);
+
+    return res.status(500).json({
+      success: false,
+      message: "Unable to fetch support request conversation",
+    });
+  }
+};
+
+// --------------------------------------------------
+// ADD SUPPORT REQUEST REPLY
+// ADMIN, RA, BROKER, CLIENT
+// --------------------------------------------------
+
+
+export const addSupportRequestMessage = async (
+  req: AuthRequest,
+  res: Response
+) => {
+  try {
+    const userId = req.user?.id;
+    const id = Number(req.params.id);
+    const { message } = req.body;
+
+    if (!userId) {
+      return res.status(401).json({
+        success: false,
+        message: "User not authenticated",
+      });
+    }
+
+    if (!Number.isSafeInteger(id) || id <= 0) {
+      return res.status(400).json({
+        success: false,
+        message: "Invalid support request ID",
+      });
+    }
+
+    if (
+      typeof message !== "string" ||
+      !message.trim() ||
+      message.trim().length > 5000
+    ) {
+      return res.status(400).json({
+        success: false,
+        message: "Message is required and must not exceed 5000 characters",
+      });
+    }
+
+    const actor = await getActorDetails(userId);
+
+    if (!actor) {
+      return res.status(404).json({
+        success: false,
+        message: "User not found",
+      });
+    }
+
+    if (!actor.senderType) {
+      return res.status(403).json({
+        success: false,
+        message: "You are not allowed to reply to support requests",
+      });
+    }
+
+    const ticketResult = await pool.query(
+      `
+      SELECT id, user_id, status
+      FROM support_requests
+      WHERE id = $1
+      `,
+      [id]
+    );
+
+    if (ticketResult.rows.length === 0) {
+      return res.status(404).json({
+        success: false,
+        message: "Support request not found",
+      });
+    }
+
+    const ticket = ticketResult.rows[0];
+
+    if (
+      !actor.isAdmin &&
+      String(ticket.user_id) !== String(userId)
+    ) {
+      return res.status(403).json({
+        success: false,
+        message: "You are not allowed to reply to this support request",
+      });
+    }
+
+    if (["RESOLVED", "CLOSED"].includes(ticket.status)) {
+      return res.status(400).json({
+        success: false,
+        message: "Replies are not allowed on resolved or closed tickets",
+      });
+    }
+
+    // Insert admin and normal user messages separately
+    const result = actor.isAdmin
+      ? await pool.query(
+          `
+          INSERT INTO support_request_messages (
+            support_request_id,
+            sender_user_id,
+            sender_company_user_id,
+            sender_type,
+            sender_name,
+            message
+          )
+          VALUES ($1, NULL, $2, $3, $4, $5)
+          RETURNING
+            id,
+            support_request_id AS "supportRequestId",
+            sender_user_id AS "senderUserId",
+            sender_company_user_id AS "senderCompanyUserId",
+            sender_type AS "senderType",
+            sender_name AS "senderName",
+            message,
+            created_at AS "createdAt"
+          `,
+          [
+            id,
+            actor.id,
+            actor.senderType,
+            actor.name,
+            message.trim(),
+          ]
+        )
+      : await pool.query(
+          `
+          INSERT INTO support_request_messages (
+            support_request_id,
+            sender_user_id,
+            sender_type,
+            sender_name,
+            message
+          )
+          VALUES ($1, $2, $3, $4, $5)
+          RETURNING
+            id,
+            support_request_id AS "supportRequestId",
+            sender_user_id AS "senderUserId",
+            sender_type AS "senderType",
+            sender_name AS "senderName",
+            message,
+            created_at AS "createdAt"
+          `,
+          [
+            id,
+            actor.id,
+            actor.senderType,
+            actor.name,
+            message.trim(),
+          ]
+        );
+
+    await pool.query(
+      `
+      UPDATE support_requests
+      SET updated_at = CURRENT_TIMESTAMP
+      WHERE id = $1
+      `,
+      [id]
+    );
+
+    return res.status(201).json({
+      success: true,
+      message: "Reply added successfully",
+      data: result.rows[0],
+    });
+  } catch (error) {
+    console.error("Add support request message error:", error);
+
+    return res.status(500).json({
+      success: false,
+      message: "Unable to add reply",
+    });
+  }
+};
+
 // --------------------------------------------------
 // GET NEW SUPPORT REQUEST COUNT - ADMIN
 // --------------------------------------------------
