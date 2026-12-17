@@ -11,6 +11,7 @@ import ClientLayout from "../client_section/components/ClientLayout";
 import BrokerLayout from "../broker_section/components/BrokerLayout";
 import SuperAdminLayout from "../components/superAdmin/SuperAdminLayout";
 import SuperAdminMfaSetup from "../pages_super_admin/SuperAdminMfaSetup";
+import { SuperAdminPreviewLayout, SuperAdminPreviewPage } from "../pages_super_admin/SuperAdminPreview";
 import AdminAuditLogs from "../pages_admin/AdminAuditLogs";
 import LoginFormClient from "../client_section/pages/LoginFormClient";
 import LoginFormBroker from "../broker_section/pages/LoginFormBroker";
@@ -169,6 +170,10 @@ const AppRoutes = () => {
         <Route path="/login" element={<LoginForm />} />
         <Route path="/login-admin" element={<LoginFormAdmin />} />
         <Route path="/super-admin/mfa-setup" element={<SuperAdminMfaSetup />} />
+        <Route path="/super-admin-preview" element={<SuperAdminPreviewLayout />}>
+          <Route index element={<Navigate to="dashboard" replace />} />
+          <Route path=":section" element={<SuperAdminPreviewPage />} />
+        </Route>
         <Route path="/signup" element={<Signup />} />
 
         {/* Registration */}
