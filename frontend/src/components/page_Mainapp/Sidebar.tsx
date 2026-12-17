@@ -80,7 +80,18 @@ const handleLogout = async () => {
     const role = localStorage.getItem("role");
 
     // clear storage AFTER audit log is saved
-    localStorage.clear();
+    const viewedSupportTickets = localStorage.getItem(
+  "support_ticket_last_viewed_v2"
+);
+
+localStorage.clear();
+
+if (viewedSupportTickets) {
+  localStorage.setItem(
+    "support_ticket_last_viewed_v2",
+    viewedSupportTickets
+  );
+}
 
     navigate(getLoginRoute(role), { replace: true });
   }

@@ -16,7 +16,20 @@ import {
   Snackbar,
   Alert,
   CircularProgress,
+  Dialog,
+DialogTitle,
+DialogContent,
+DialogActions,
 } from "@mui/material";
+
+import {
+  getUnreadSupportTicketIds,
+  markSupportTicketsViewed,
+  initializeSupportTickets,
+} from "../../utils/supportTicketUpdates";
+import ReplyIcon from "@mui/icons-material/Reply";
+import SendIcon from "@mui/icons-material/Send";
+import CheckCircleOutlineIcon from "@mui/icons-material/CheckCircleOutline";
 
 import CloudUploadOutlinedIcon from "@mui/icons-material/CloudUploadOutlined";
 import AttachFileIcon from "@mui/icons-material/AttachFile";
@@ -34,8 +47,18 @@ interface SupportTicket {
   attachmentName?: string | null;
   attachmentUrl?: string | null;
   submittedAt: string;
+  updatedAt: string;
+  latestAdminNote?: string | null;
 }
-
+interface SupportMessage {
+  id: number;
+  supportRequestId: number;
+  senderUserId: number | null;
+  senderType: string;
+  senderName: string;
+  message: string;
+  createdAt: string;
+}
 const API_URL = (import.meta.env.VITE_API_URL || "").replace(/\/$/, "");
 
 const ClientSupportHelpdesk: React.FC = () => {
@@ -57,38 +80,216 @@ const ClientSupportHelpdesk: React.FC = () => {
   const [snackbarSeverity, setSnackbarSeverity] = useState<
     "success" | "error" | "info"
   >("info");
+  const [conversationOpen, setConversationOpen] = useState(false);
+const [selectedTicket, setSelectedTicket] =
+  useState<SupportTicket | null>(null);
+
+const [messages, setMessages] = useState<SupportMessage[]>([]);
+const [messageText, setMessageText] = useState("");
+
+const [loadingMessages, setLoadingMessages] = useState(false);
+const [sendingMessage, setSendingMessage] = useState(false);
 
   const [dragActive, setDragActive] = useState(false);
+  const [unreadTicketIds, setUnreadTicketIds] = useState<string[]>([]);
 
   // --------------------------------------------------
   // SNACKBAR
   // --------------------------------------------------
 
-  const showSnackbar = (
-    message: string,
-    severity: "success" | "error" | "info"
-  ) => {
-    setSnackbarMessage(message);
-    setSnackbarSeverity(severity);
-    setSnackbar(true);
-  };
+  const showSnackbar = useCallback(
+    (message: string, severity: "success" | "error" | "info") => {
+      setSnackbarMessage(message);
+      setSnackbarSeverity(severity);
+      setSnackbar(true);
+    },
+    []
+  );
 
   // --------------------------------------------------
   // GET MY SUPPORT TICKETS
   // --------------------------------------------------
 
-  const fetchTickets = useCallback(async () => {
-    if (!token) {
-      setLoadingTickets(false);
-      showSnackbar("Please log in again to view your support tickets.", "error");
-      return;
+  const fetchTickets = useCallback(
+    async (showLoader = true) => {
+      if (!token) {
+        if (showLoader) {
+          setLoadingTickets(false);
+          showSnackbar(
+            "Please log in again to view your support tickets.",
+            "error"
+          );
+        }
+        return;
+      }
+
+      try {
+        if (showLoader) {
+          setLoadingTickets(true);
+        }
+
+        const response = await axios.get(
+          `${API_URL}/api/support/my-requests`,
+          {
+            headers: {
+              Authorization: `Bearer ${token}`,
+            },
+          }
+        );
+
+        if (response.data.success) {
+          const fetchedTickets: SupportTicket[] =
+            response.data.data || [];
+
+          // Set the initial viewed timestamp for existing tickets
+          initializeSupportTickets(fetchedTickets);
+
+          setTickets(fetchedTickets);
+
+          // Find tickets updated after the last viewed timestamp
+          setUnreadTicketIds(
+            getUnreadSupportTicketIds(fetchedTickets)
+          );
+        }
+      } catch (error: unknown) {
+        console.error("Fetch support tickets error:", error);
+
+        // Avoid repeated error messages during background polling
+        if (showLoader) {
+          const message = axios.isAxiosError<{ message?: string }>(error)
+            ? error.response?.data?.message ||
+              "Unable to fetch support tickets."
+            : "Unable to fetch support tickets.";
+
+          showSnackbar(message, "error");
+        }
+      } finally {
+        if (showLoader) {
+          setLoadingTickets(false);
+        }
+      }
+    },
+    [token, showSnackbar]
+  );
+
+  // Initial fetch
+  useEffect(() => {
+    void fetchTickets();
+  }, [fetchTickets]);
+
+  // Refresh tickets every 15 seconds without showing the loader
+  useEffect(() => {
+    const interval = setInterval(() => {
+      void fetchTickets(false);
+    }, 15000);
+
+    return () => clearInterval(interval);
+  }, [fetchTickets]);
+
+  // --------------------------------------------------
+  // MARK TICKET AS VIEWED
+  // --------------------------------------------------
+
+const handleTicketClick = (ticket: SupportTicket) => {
+  if (unreadTicketIds.includes(ticket.ticketId)) {
+    markSupportTicketsViewed([ticket]);
+
+    setUnreadTicketIds((previous) =>
+      previous.filter((id) => id !== ticket.ticketId)
+    );
+  }
+
+  setTickets((previous) =>
+    previous.map((item) =>
+      item.id === ticket.id
+        ? { ...item, latestAdminNote: null }
+        : item
+    )
+  );
+};
+
+// --------------------------------------------------
+// OPEN SUPPORT TICKET CONVERSATION
+// --------------------------------------------------
+
+const handleOpenConversation = async (ticket: SupportTicket) => {
+  if (!token) return;
+
+  setSelectedTicket(ticket);
+  setConversationOpen(true);
+  setMessages([]);
+  setMessageText("");
+  setLoadingMessages(true);
+
+  // Mark generic ticket update as viewed
+  if (unreadTicketIds.includes(ticket.ticketId)) {
+    markSupportTicketsViewed([ticket]);
+
+    setUnreadTicketIds((previous) =>
+      previous.filter((id) => id !== ticket.ticketId)
+    );
+  }
+
+  try {
+    const response = await axios.get(
+      `${API_URL}/api/support/${ticket.id}/messages`,
+      {
+        headers: {
+          Authorization: `Bearer ${token}`,
+        },
+      }
+    );
+
+    if (response.data.success) {
+      setMessages(response.data.data || []);
+
+      // Hide the Admin reply immediately in the UI.
+      setTickets((previous) =>
+        previous.map((item) =>
+          item.id === ticket.id
+            ? { ...item, latestAdminNote: null }
+            : item
+        )
+      );
+
+      // Refresh ticket data from the database.
+      await fetchTickets(false);
     }
+  } catch (error) {
+    console.error("Fetch conversation error:", error);
+    showSnackbar("Unable to load conversation.", "error");
+  } finally {
+    setLoadingMessages(false);
+  }
+};
 
-    try {
-      setLoadingTickets(true);
+// --------------------------------------------------
+// SEND CLIENT REPLY
+// --------------------------------------------------
 
-      const response = await axios.get(
-        `${API_URL}/api/support/my-requests`,
+const handleSendMessage = async () => {
+  if (!selectedTicket || !messageText.trim() || !token) return;
+
+  try {
+    setSendingMessage(true);
+
+    const response = await axios.post(
+      `${API_URL}/api/support/${selectedTicket.id}/messages`,
+      {
+        message: messageText.trim(),
+      },
+      {
+        headers: {
+          Authorization: `Bearer ${token}`,
+        },
+      }
+    );
+
+    if (response.data.success) {
+      setMessageText("");
+
+      const messagesResponse = await axios.get(
+        `${API_URL}/api/support/${selectedTicket.id}/messages`,
         {
           headers: {
             Authorization: `Bearer ${token}`,
@@ -96,25 +297,20 @@ const ClientSupportHelpdesk: React.FC = () => {
         }
       );
 
-      if (response.data.success) {
-        setTickets(response.data.data || []);
-      }
-    } catch (error: unknown) {
-      console.error("Fetch support tickets error:", error);
+      setMessages(messagesResponse.data.data || []);
 
-      const message = axios.isAxiosError<{ message?: string }>(error)
-        ? error.response?.data?.message || "Unable to fetch support tickets."
-        : "Unable to fetch support tickets.";
-
-      showSnackbar(message, "error");
-    } finally {
-      setLoadingTickets(false);
+      await fetchTickets(false);
     }
-  }, [token]);
+  } catch (error: unknown) {
+    const message = axios.isAxiosError<{ message?: string }>(error)
+      ? error.response?.data?.message || "Unable to send reply."
+      : "Unable to send reply.";
 
-  useEffect(() => {
-    void fetchTickets();
-  }, [fetchTickets]);
+    showSnackbar(message, "error");
+  } finally {
+    setSendingMessage(false);
+  }
+};
 
   // --------------------------------------------------
   // HANDLE ATTACHMENT
@@ -164,7 +360,10 @@ const ClientSupportHelpdesk: React.FC = () => {
     }
 
     if (!token) {
-      showSnackbar("Your session has expired. Please log in again.", "error");
+      showSnackbar(
+        "Your session has expired. Please log in again.",
+        "error"
+      );
       return;
     }
 
@@ -199,11 +398,11 @@ const ClientSupportHelpdesk: React.FC = () => {
         setDescription("");
         setAttachment(null);
 
-        // Refresh tickets from the database
-        await fetchTickets();
+        await fetchTickets(false);
 
         showSnackbar(
-          response.data.message || "Support request submitted successfully.",
+          response.data.message ||
+            "Support request submitted successfully.",
           "success"
         );
       }
@@ -211,7 +410,8 @@ const ClientSupportHelpdesk: React.FC = () => {
       console.error("Submit support request error:", error);
 
       const message = axios.isAxiosError<{ message?: string }>(error)
-        ? error.response?.data?.message || "Unable to submit your complaint."
+        ? error.response?.data?.message ||
+          "Unable to submit your complaint."
         : "Unable to submit your complaint.";
 
       showSnackbar(message, "error");
@@ -231,11 +431,13 @@ const ClientSupportHelpdesk: React.FC = () => {
           bgcolor: "#FEE2E2",
           color: "#DC2626",
         };
+
       case "MEDIUM":
         return {
           bgcolor: "#FEEDCF",
           color: "#B45309",
         };
+
       default:
         return {
           bgcolor: "#E2E8F0",
@@ -255,29 +457,36 @@ const ClientSupportHelpdesk: React.FC = () => {
           bgcolor: "#FDE68A",
           color: "#92400E",
         };
+
       case "IN PROGRESS":
         return {
           bgcolor: "#BFDBFE",
           color: "#1D4ED8",
         };
+
       case "RESOLVED":
         return {
           bgcolor: "#BBF7D0",
           color: "#15803D",
         };
+
       case "CLOSED":
         return {
           bgcolor: "#E2E8F0",
           color: "#475569",
         };
+
       default:
         return {};
     }
   };
 
+  // --------------------------------------------------
+  // UI
+  // --------------------------------------------------
+
   return (
     <Box sx={{ width: "100%", maxWidth: "1500px", mx: "auto" }}>
-
       {/* PAGE TITLE */}
 
       <Box
@@ -312,13 +521,12 @@ const ClientSupportHelpdesk: React.FC = () => {
           display: "grid",
           gridTemplateColumns: {
             xs: "1fr",
-            lg: "1.8fr 0.95fr",
+            lg: "minmax(0, 1.8fr) minmax(0, 0.95fr)",
           },
           gap: 2,
           alignItems: "start",
         }}
       >
-
         {/* LEFT: RAISE SUPPORT TICKET */}
 
         <Paper
@@ -328,6 +536,7 @@ const ClientSupportHelpdesk: React.FC = () => {
             border: "1px solid #E2E8F0",
             borderRadius: "12px",
             backgroundColor: "#FFFFFF",
+            minWidth: 0,
           }}
         >
           <Box
@@ -378,7 +587,6 @@ const ClientSupportHelpdesk: React.FC = () => {
               gap: 2,
             }}
           >
-
             {/* SUBJECT */}
 
             <Box>
@@ -650,141 +858,543 @@ const ClientSupportHelpdesk: React.FC = () => {
         </Paper>
 
         {/* RIGHT: RECENT SUPPORT TICKETS */}
+<Paper
+  elevation={0}
+  sx={{
+    p: { xs: 1.5, sm: 2 },
+    border: "1px solid #E2E8F0",
+    borderRadius: "12px",
+    backgroundColor: "#FFFFFF",
+    minWidth: 0,
+  }}
+>
+  <Box
+    sx={{
+      display: "flex",
+      justifyContent: "space-between",
+      alignItems: "center",
+      mb: 1.5,
+    }}
+  >
+    <Typography
+      sx={{ fontSize: 19, fontWeight: 700, color: "#111827" }}
+    >
+      Your Recent Support Tickets
+    </Typography>
 
-        <Paper
-          elevation={0}
-          sx={{
-            p: 2,
-            border: "1px solid #E2E8F0",
-            borderRadius: "12px",
-            backgroundColor: "#FFFFFF",
-          }}
-        >
+    {unreadTicketIds.length > 0 && (
+      <Chip
+        size="small"
+        label={`${unreadTicketIds.length} Updated`}
+        sx={{
+          bgcolor: "#DBEAFE",
+          color: "#1D4ED8",
+          fontWeight: 700,
+          fontSize: 10,
+        }}
+      />
+    )}
+  </Box>
+
+  <Box
+    sx={{
+      border: "1px solid #E2E8F0",
+      borderRadius: "12px",
+      overflow: "hidden",
+    }}
+  >
+    {/* TABLE HEADER - DESKTOP */}
+    <Box
+      sx={{
+        display: { xs: "none", sm: "grid" },
+        gridTemplateColumns: "1fr 2fr 0.8fr 1fr 0.9fr",
+        gap: 1,
+        p: 1.5,
+        backgroundColor: "#F8FAFC",
+      }}
+    >
+      {["TICKET ID", "ISSUE & ADMIN NOTE", "PRIORITY", "STATUS", "ACTION"].map(
+        (heading) => (
           <Typography
-            sx={{
-              fontSize: 19,
-              fontWeight: 700,
-              mb: 1.5,
-              color: "#111827",
-            }}
+            key={heading}
+            sx={{ fontSize: 10, fontWeight: 700, color: "#64748B" }}
           >
-            Your Recent Support Tickets
+            {heading}
           </Typography>
+        )
+      )}
+    </Box>
 
+    {loadingTickets ? (
+      <Box sx={{ display: "flex", justifyContent: "center", py: 4 }}>
+        <CircularProgress size={25} />
+      </Box>
+    ) : tickets.length === 0 ? (
+      <Typography
+        sx={{ textAlign: "center", py: 4, fontSize: 13, color: "#94A3B8" }}
+      >
+        No support tickets submitted yet.
+      </Typography>
+    ) : (
+      tickets.map((ticket) => {
+        const isUnread = unreadTicketIds.includes(ticket.ticketId);
+        const canReply = !["RESOLVED", "CLOSED"].includes(ticket.status);
+
+        return (
           <Box
+            key={ticket.id}
             sx={{
-              border: "1px solid #E2E8F0",
-              borderRadius: "12px",
-              overflow: "hidden",
+              display: { xs: "flex", sm: "grid" },
+              flexDirection: "column",
+              gridTemplateColumns: "1fr 2fr 0.8fr 1fr 0.9fr",
+              gap: { xs: 1.2, sm: 1 },
+              alignItems: { sm: "center" },
+              p: 1.5,
+              borderTop: "1px solid #E2E8F0",
+              backgroundColor: isUnread ? "#F0FDF9" : "#FFFFFF",
+              borderLeft: isUnread
+                ? "4px solid #22C55E"
+                : "4px solid transparent",
             }}
           >
-            <Box
-              sx={{
-                display: "grid",
-                gridTemplateColumns: "0.8fr 1.8fr 0.9fr 1.1fr",
-                gap: 0.5,
-                p: 1.2,
-                backgroundColor: "#F1F5F9",
-                alignItems: "center",
-              }}
-            >
-              {["TICKET ID", "ISSUE NAME", "PRIORITY", "STATUS"].map(
-                (heading) => (
-                  <Typography
-                    key={heading}
+            {/* TICKET ID */}
+            <Box>
+              <Box sx={{ display: "flex", alignItems: "center", flexWrap: "wrap", gap: 0.7 }}>
+                <Typography sx={{ fontSize: 13, fontWeight: 700 }}>
+                  {ticket.ticketId}
+                </Typography>
+
+                {isUnread && (
+                  <Chip
+                    size="small"
+                    label="NEW NOTE"
                     sx={{
-                      fontSize: 10,
+                      height: 21,
+                      backgroundColor: "#2563EB",
+                      color: "#FFFFFF",
+                      fontSize: 9,
                       fontWeight: 700,
-                      color: "#334155",
                     }}
-                  >
-                    {heading}
-                  </Typography>
-                )
+                  />
+                )}
+              </Box>
+
+              {ticket.latestAdminNote && (
+                <Typography sx={{ fontSize: 10, color: "#15803D", mt: 0.5 }}>
+                  <CheckCircleOutlineIcon
+                    sx={{ fontSize: 12, verticalAlign: "middle", mr: 0.3 }}
+                  />
+                  Admin Replied
+                </Typography>
               )}
             </Box>
 
-            {loadingTickets ? (
-              <Box sx={{ display: "flex", justifyContent: "center", py: 4 }}>
-                <CircularProgress size={25} />
-              </Box>
-            ) : tickets.length === 0 ? (
+            {/* ISSUE & ADMIN NOTE */}
+            <Box sx={{ minWidth: 0 }}>
               <Typography
                 sx={{
-                  textAlign: "center",
-                  py: 4,
                   fontSize: 13,
-                  color: "#94A3B8",
+                  fontWeight: 600,
+                  color: "#1E293B",
+                  overflow: "hidden",
+                  textOverflow: "ellipsis",
+                  whiteSpace: "nowrap",
                 }}
               >
-                No support tickets submitted yet.
+                {ticket.complaint}
               </Typography>
-            ) : (
-              tickets.map((ticket) => (
+
+              {ticket.latestAdminNote && (
                 <Box
-                  key={ticket.id}
                   sx={{
-                    display: "grid",
-                    gridTemplateColumns: "0.8fr 1.8fr 0.9fr 1.1fr",
-                    gap: 0.5,
+                    mt: 0.5,
+                    px: 1,
+                    py: 0.5,
+                    borderRadius: "7px",
+                    backgroundColor: "#D1FAE5",
+                    display: "flex",
                     alignItems: "center",
-                    p: 1.2,
-                    borderTop: "1px solid #E2E8F0",
+                    gap: 0.5,
+                    minWidth: 0,
                   }}
                 >
-                  <Typography sx={{ fontSize: 12, fontWeight: 600 }}>
-                    {ticket.ticketId}
-                  </Typography>
+                  <CheckCircleOutlineIcon
+                    sx={{ fontSize: 15, color: "#059669", flexShrink: 0 }}
+                  />
 
                   <Typography
-                    title={ticket.complaint}
                     sx={{
-                      fontSize: 11.5,
+                      fontSize: 11,
+                      color: "#065F46",
                       overflow: "hidden",
                       whiteSpace: "nowrap",
                       textOverflow: "ellipsis",
                     }}
                   >
-                    {ticket.complaint}
+                    <b>Admin:</b> {ticket.latestAdminNote}
                   </Typography>
-
-                  <Chip
-                    size="small"
-                    label={ticket.priority}
-                    sx={{
-                      ...getPriorityColor(ticket.priority),
-                      fontSize: 10,
-                      height: 23,
-                      fontWeight: 600,
-                    }}
-                  />
-
-                  <Chip
-                    size="small"
-                    label={ticket.status}
-                    sx={{
-                      ...getStatusColor(ticket.status),
-                      fontSize: 9,
-                      height: 23,
-                      fontWeight: 600,
-                    }}
-                  />
                 </Box>
-              ))
-            )}
+              )}
+            </Box>
+
+            {/* PRIORITY */}
+            <Box>
+              <Chip
+                size="small"
+                label={ticket.priority}
+                sx={{
+                  ...getPriorityColor(ticket.priority),
+                  fontSize: 10,
+                  height: 23,
+                  fontWeight: 700,
+                }}
+              />
+            </Box>
+
+            {/* STATUS */}
+            <Box>
+              <Chip
+                size="small"
+                label={ticket.status}
+                sx={{
+                  ...getStatusColor(ticket.status),
+                  fontSize: 10,
+                  height: 23,
+                  fontWeight: 700,
+                }}
+              />
+            </Box>
+
+            {/* ACTION */}
+            <Box>
+              <Button
+                size="small"
+                variant={canReply ? "contained" : "outlined"}
+                startIcon={<ReplyIcon sx={{ fontSize: 15 }} />}
+                onClick={() => handleOpenConversation(ticket)}
+                sx={{
+                  width: { xs: "100%", sm: "auto" },
+                  minWidth: 80,
+                  borderRadius: "8px",
+                  textTransform: "none",
+                  fontSize: 11,
+                  fontWeight: 600,
+                  backgroundColor: canReply ? "#4059D8" : "#F8FAFC",
+                  color: canReply ? "#FFFFFF" : "#475569",
+                  borderColor: "#CBD5E1",
+                  "&:hover": {
+                    backgroundColor: canReply ? "#3347B5" : "#F1F5F9",
+                  },
+                }}
+              >
+                {canReply ? "Reply" : "View"}
+              </Button>
+            </Box>
+          </Box>
+        );
+      })
+    )}
+  </Box>
+
+  <Typography sx={{ fontSize: 11, color: "#94A3B8", mt: 1.5 }}>
+    Track the status of your previously submitted complaints here.
+  </Typography>
+</Paper>
+
+      </Box>
+
+      {/* CLIENT SUPPORT CONVERSATION */}
+
+
+{/* CLIENT SUPPORT CONVERSATION DIALOG */}
+
+
+<Dialog
+  open={conversationOpen}
+  onClose={() => setConversationOpen(false)}
+  fullWidth
+  maxWidth="sm"
+  fullScreen={false}
+  sx={{
+    "& .MuiDialog-container": {
+      alignItems: { xs: "flex-end", sm: "center" },
+    },
+  }}
+  PaperProps={{
+    sx: {
+      borderRadius: {
+        xs: "20px 20px 0 0",
+        sm: "20px",
+      },
+      width: "100%",
+      maxWidth: { xs: "100%", sm: "600px" },
+      minHeight: { xs: "75vh", sm: 500 },
+      maxHeight: { xs: "92vh", sm: "85vh" },
+      m: 0,
+      position: "relative",
+      display: "flex",
+      flexDirection: "column",
+    },
+  }}
+>
+  {selectedTicket && (
+    <>
+      {/* HEADER */}
+      <DialogTitle
+        sx={{
+          borderBottom: "1px solid #E2E8F0",
+          px: 2.5,
+          py: 1.8,
+        }}
+      >
+        <Box
+          sx={{
+            display: "flex",
+            justifyContent: "space-between",
+            alignItems: "flex-start",
+          }}
+        >
+          <Box>
+            <Stack direction="row" spacing={1} alignItems="center">
+              <Typography
+                sx={{
+                  fontSize: 13,
+                  fontWeight: 700,
+                  color: "#4059D8",
+                }}
+              >
+                {selectedTicket.ticketId}
+              </Typography>
+
+              <Chip
+                size="small"
+                label={selectedTicket.status}
+                sx={{
+                  ...getStatusColor(selectedTicket.status),
+                  height: 21,
+                  fontSize: 9,
+                  fontWeight: 700,
+                }}
+              />
+            </Stack>
+
+            <Typography
+              sx={{
+                fontSize: 17,
+                fontWeight: 700,
+                color: "#111827",
+                mt: 0.4,
+              }}
+            >
+              {selectedTicket.complaint}
+            </Typography>
           </Box>
 
+          <IconButton
+            onClick={() => setConversationOpen(false)}
+            size="small"
+          >
+            <CloseIcon />
+          </IconButton>
+        </Box>
+      </DialogTitle>
+
+      {/* CONVERSATION MESSAGES */}
+      <DialogContent
+        sx={{
+          px: 2.5,
+          py: 2,
+          backgroundColor: "#FFFFFF",
+          minHeight: 220,
+          overflowY: "auto",
+        }}
+      >
+        {loadingMessages ? (
+          <Box sx={{ display: "flex", justifyContent: "center", py: 5 }}>
+            <CircularProgress />
+          </Box>
+        ) : messages.length === 0 ? (
           <Typography
             sx={{
-              fontSize: 11,
+              textAlign: "center",
               color: "#94A3B8",
-              mt: 1.5,
+              fontSize: 13,
+              py: 5,
             }}
           >
-            Track the status of your previously submitted complaints here.
+            No replies yet. Your conversation will appear here.
           </Typography>
-        </Paper>
-      </Box>
+        ) : (
+          <Stack spacing={1.5}>
+            {messages.map((item) => {
+              const isAdmin = item.senderType === "ADMIN";
+
+              return (
+                <Box
+                  key={item.id}
+                  sx={{
+                    display: "flex",
+                    justifyContent: isAdmin ? "flex-start" : "flex-end",
+                  }}
+                >
+                  <Box
+                    sx={{
+                      width: "fit-content",
+                      maxWidth: "95%",
+                      minWidth: "65%",
+                      p: 1.5,
+                      borderRadius: "14px",
+                      border: "1px solid",
+                      borderColor: isAdmin ? "#A7F3D0" : "#BFDBFE",
+                      backgroundColor: isAdmin ? "#ECFDF5" : "#EFF6FF",
+                    }}
+                  >
+                    <Box
+                      sx={{
+                        display: "flex",
+                        justifyContent: "space-between",
+                        gap: 2,
+                        flexWrap: "wrap",
+                        mb: 0.5,
+                      }}
+                    >
+                      <Typography
+                        sx={{
+                          fontSize: 12,
+                          fontWeight: 700,
+                          color: isAdmin ? "#047857" : "#3155B7",
+                        }}
+                      >
+                        {isAdmin ? "Admin" : "Your Reply"}
+                      </Typography>
+
+                      <Typography
+                        sx={{ fontSize: 10, color: "#94A3B8" }}
+                      >
+                        {new Date(item.createdAt).toLocaleString()}
+                      </Typography>
+                    </Box>
+
+                    <Typography
+                      sx={{
+                        fontSize: 13,
+                        color: "#334155",
+                        whiteSpace: "pre-wrap",
+                        overflowWrap: "anywhere",
+                      }}
+                    >
+                      {item.message}
+                    </Typography>
+                  </Box>
+                </Box>
+              );
+            })}
+          </Stack>
+        )}
+      </DialogContent>
+
+      <Divider />
+
+      {/* REPLY SECTION */}
+      <DialogActions
+        sx={{
+          display: "block",
+          px: 2.5,
+          py: 2,
+        }}
+      >
+        {["RESOLVED", "CLOSED"].includes(selectedTicket.status) ? (
+          <Typography sx={{ fontSize: 12, color: "#64748B" }}>
+            This ticket is {selectedTicket.status.toLowerCase()}. Replies are disabled.
+          </Typography>
+        ) : (
+          <>
+            <Typography
+              sx={{
+                fontSize: 13,
+                fontWeight: 700,
+                color: "#334155",
+                mb: 1,
+              }}
+            >
+              Reply to Admin
+            </Typography>
+
+            <Stack
+              direction="row"
+              spacing={1}
+              sx={{ mb: 1, flexWrap: "wrap" }}
+            >
+              {["Thanks", "Resolved"].map((value) => (
+                <Chip
+                  key={value}
+                  label={value}
+                  size="small"
+                  clickable
+                  onClick={() => setMessageText(value)}
+                  sx={{
+                    border: "1px solid #E2E8F0",
+                    backgroundColor: "#FFFFFF",
+                  }}
+                />
+              ))}
+            </Stack>
+
+            <Stack
+              direction={{ xs: "column", sm: "row" }}
+              spacing={1}
+              alignItems="stretch"
+            >
+              <TextField
+                fullWidth
+                multiline
+                minRows={2}
+                maxRows={4}
+                size="small"
+                placeholder="Write your reply..."
+                value={messageText}
+                onChange={(e) => setMessageText(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === "Enter" && !e.shiftKey) {
+                    e.preventDefault();
+                    void handleSendMessage();
+                  }
+                }}
+              />
+
+              <Button
+                variant="contained"
+                disabled={
+                  !messageText.trim() ||
+                  sendingMessage ||
+                  loadingMessages
+                }
+                onClick={() => void handleSendMessage()}
+                endIcon={
+                  sendingMessage ? (
+                    <CircularProgress size={15} color="inherit" />
+                  ) : (
+                    <SendIcon />
+                  )
+                }
+                sx={{
+                  minWidth: { xs: "100%", sm: 95 },
+                  backgroundColor: "#4059D8",
+                  borderRadius: "10px",
+                  textTransform: "none",
+                  fontWeight: 600,
+                }}
+              >
+                Send
+              </Button>
+            </Stack>
+          </>
+        )}
+      </DialogActions>
+    </>
+  )}
+</Dialog>
+
 
       {/* SNACKBAR */}
 
@@ -792,7 +1402,10 @@ const ClientSupportHelpdesk: React.FC = () => {
         open={snackbar}
         autoHideDuration={4000}
         onClose={() => setSnackbar(false)}
-        anchorOrigin={{ vertical: "bottom", horizontal: "right" }}
+        anchorOrigin={{
+          vertical: "bottom",
+          horizontal: "right",
+        }}
       >
         <Alert
           severity={snackbarSeverity}

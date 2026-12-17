@@ -22,6 +22,7 @@ import Dialog from "@mui/material/Dialog";
 import DialogTitle from "@mui/material/DialogTitle";
 import DialogActions from "@mui/material/DialogActions";
 import { useNavigate } from "react-router-dom";
+import AccessTimeIcon from "@mui/icons-material/AccessTime";
 
 import AdminFilter, { type AdminFilterValue } from "../assets/adminFilter";
 import { openAuthenticatedUploads } from "../utils/authenticatedUpload.utils";
@@ -78,6 +79,11 @@ const AdminApproval = () => {
 
   const [brokerRows, setBrokerRows] = useState<AdminRow[]>([]);
   const [brokerSearch, setBrokerSearch] = useState("");
+  const [raError, setRaError] = useState("");
+const [brokerError, setBrokerError] = useState("");
+
+const [raRetry, setRaRetry] = useState(0);
+const [brokerRetry, setBrokerRetry] = useState(0);
   const [selectedBroker, setSelectedBroker] = useState<AdminRow | null>(null);
   const [brokerFilter, setBrokerFilter] = useState<AdminFilterValue>("All");
   const [brokerPage, setBrokerPage] = useState(1);
@@ -87,6 +93,7 @@ const AdminApproval = () => {
   /* ================= LOAD RA DATA ================= */
   useEffect(() => {
     const load = async () => {
+      setRaError("");
       try {
         const token = localStorage.getItem("token");
 
@@ -100,18 +107,17 @@ const AdminApproval = () => {
         );
 
         if (!response.ok) {
-          const errBody = await response.json();
-          console.error("Error response:", errBody);
-          return;
-        }
+        const errBody = await response.json().catch(() => ({}));
+        throw new Error(errBody.message || "Failed to load RA approval list.");
+      }
+
 
         const data = await response.json();
         console.log("RA Data fetched:", data);
 
         if (!Array.isArray(data)) {
-          console.error("Expected array but got:", data);
-          return;
-        }
+        throw new Error("Invalid RA response received from the server.");
+      }
 
         const formatted: AdminRow[] = data.map((item: any) => ({
   id: String(item.id),
@@ -138,16 +144,24 @@ user_id: item.user_id ? String(item.user_id) : "",
 
         setRows(formatted);
       } catch (error) {
-        console.error("Failed to load RA data:", error);
-      }
+      console.error("Failed to load RA data:", error);
+      setRaError(
+  error instanceof TypeError
+    ? "Failed to fetch"
+    : error instanceof Error
+      ? error.message
+      : "Unable to load RA approval list."
+);
+    }
     };
 
     load();
-  }, []);
+  }, [raRetry]);
 
   /* ================= LOAD BROKER DATA ================= */
   useEffect(() => {
     const load = async () => {
+      setBrokerError("");
       try {
         const token = localStorage.getItem("token");
 
@@ -161,17 +175,15 @@ user_id: item.user_id ? String(item.user_id) : "",
         );
 
         if (!response.ok) {
-          const errBody = await response.json();
-          console.error("Error response:", errBody);
-          return;
-        }
+        const errBody = await response.json().catch(() => ({}));
+        throw new Error(errBody.message || "Failed to load Broker approval list.");
+      }
 
-        const data = await response.json();
+      const data = await response.json();
 
-        if (!Array.isArray(data)) {
-          console.error("Expected array but got:", data);
-          return;
-        }
+      if (!Array.isArray(data)) {
+        throw new Error("Invalid Broker response received from the server.");
+      }
 
         const formatted: AdminRow[] = data.map((item: any) => ({
   id: String(item.id),
@@ -203,12 +215,19 @@ user_id: item.user_id ? String(item.user_id) : "",
 }));
         setBrokerRows(formatted); // ✅ correct state setter
       } catch (error) {
-        console.error("Failed to load broker data:", error);
-      }
+      console.error("Failed to load broker data:", error);
+      setBrokerError(
+        error instanceof TypeError
+          ? "Failed to fetch"
+          : error instanceof Error
+            ? error.message
+            : "Unable to load Broker approval list."
+      );
+    }
     };
 
     load();
-  }, []);
+  }, [brokerRetry]);
 
 useEffect(() => {
   setPage(1);
@@ -478,9 +497,36 @@ const handleSuspend = async (
 
     <Box sx={{ display: "flex", flexDirection: "column", gap: 2 }}>
 
-      <Typography variant="h5" fontWeight={600}>
-        Admin Approval
-      </Typography>
+
+<Box
+  sx={{
+    display: "flex",
+    justifyContent: "space-between",
+    alignItems: "center",
+    gap: 2,
+    flexWrap: "wrap",
+  }}
+>
+  <Typography variant="h5" fontWeight={600}>
+    Admin Approval
+  </Typography>
+
+  <Chip
+    label={`${rows.filter(
+      (row) => row.status.toLowerCase() === "pending"
+    ).length} requests awaiting review`}
+    icon={<AccessTimeIcon />}
+    variant="outlined"
+    sx={{
+      color: "#B45309",
+      borderColor: "#FDE68A",
+      backgroundColor: "#FFFBEB",
+      fontWeight: 500,
+      borderRadius: "20px",
+      px: 0.5,
+    }}
+  />
+</Box>
 
       {/* SEARCH */}
 
@@ -499,9 +545,20 @@ const handleSuspend = async (
         }}
       />
 
-      <Box sx={{ overflowX: "auto" }}>
-        <AdminFilter value={filter} onChange={setFilter} />
-      </Box>
+
+<Box sx={{ overflowX: "auto" }}>
+  <AdminFilter
+    value={filter}
+    onChange={setFilter}
+    counts={{
+      All: rows.length,
+      Pending: rows.filter((row) => row.status.toLowerCase() === "pending").length,
+      Approved: rows.filter((row) => row.status.toLowerCase() === "approved").length,
+      Rejected: rows.filter((row) => row.status.toLowerCase() === "rejected").length,
+    }}
+  />
+</Box>
+
 
       {/* TABLE */}
 
@@ -521,7 +578,7 @@ const handleSuspend = async (
 
           <TableBody>
 
-            {paginatedRows.map((row) => (
+            {!raError && paginatedRows.map((row) => (
 
               <TableRow key={row.id || Math.random()}>
 
@@ -566,13 +623,29 @@ const handleSuspend = async (
               </TableRow>
             ))}
 
-            {filteredRows.length === 0 && (
-              <TableRow>
-                <TableCell colSpan={5} align="center">
-                  No matching results
-                </TableCell>
-              </TableRow>
-            )}
+           {raError ? (
+  <TableRow>
+    <TableCell colSpan={5} align="center">
+      <Alert severity="error" sx={{ mb: 1 }}>
+        {raError}
+      </Alert>
+
+      <Button
+        variant="outlined"
+        size="small"
+        onClick={() => setRaRetry((prev) => prev + 1)}
+      >
+        Retry
+      </Button>
+    </TableCell>
+  </TableRow>
+) : filteredRows.length === 0 ? (
+  <TableRow>
+    <TableCell colSpan={5} align="center">
+      No matching results
+    </TableCell>
+  </TableRow>
+) : null}
 
           </TableBody>
 
@@ -600,7 +673,7 @@ const handleSuspend = async (
 
         <Paper
           elevation={4}
-          sx={{ 
+          sx={{
   position: "fixed",
   zIndex: 1200,
   right: { xs: 0, sm: 20 },
@@ -629,8 +702,8 @@ const handleSuspend = async (
           <Typography color="text.secondary">{selectedRA.phone}</Typography>
 
           <Box sx={{ mt: 2, display: "flex", flexDirection: "column", gap: 1 }}>
-  <Button 
-    variant="outlined" 
+  <Button
+    variant="outlined"
     onClick={() => handleEdit(selectedRA.id, "RA")}
   >
     View Profile
@@ -756,9 +829,36 @@ const handleSuspend = async (
 
       {/* ================= BROKER TABLE ================= */}
       <Box sx={{ display: "flex", flexDirection: "column", gap: 2, mt: 6 }}>
-        <Typography variant="h5" fontWeight={600}>
-          Broker Approval
-        </Typography>
+
+<Box
+  sx={{
+    display: "flex",
+    justifyContent: "space-between",
+    alignItems: "center",
+    gap: 2,
+    flexWrap: "wrap",
+  }}
+>
+  <Typography variant="h5" fontWeight={600}>
+    Broker Approval
+  </Typography>
+
+  <Chip
+    label={`${brokerRows.filter(
+      (row) => row.status.toLowerCase() === "pending"
+    ).length} requests awaiting review`}
+    icon={<AccessTimeIcon />}
+    variant="outlined"
+    sx={{
+      color: "#B45309",
+      borderColor: "#FDE68A",
+      backgroundColor: "#FFFBEB",
+      fontWeight: 500,
+      borderRadius: "20px",
+      px: 0.5,
+    }}
+  />
+</Box>
 
         <TextField
           placeholder="Search brokers by name or mobile"
@@ -775,9 +875,20 @@ const handleSuspend = async (
           }}
         />
 
-        <Box sx={{ overflowX: "auto" }}>
-          <AdminFilter value={brokerFilter} onChange={setBrokerFilter} />
-        </Box>
+
+<Box sx={{ overflowX: "auto" }}>
+  <AdminFilter
+    value={brokerFilter}
+    onChange={setBrokerFilter}
+    counts={{
+      All: brokerRows.length,
+      Pending: brokerRows.filter((row) => row.status.toLowerCase() === "pending").length,
+      Approved: brokerRows.filter((row) => row.status.toLowerCase() === "approved").length,
+      Rejected: brokerRows.filter((row) => row.status.toLowerCase() === "rejected").length,
+    }}
+  />
+</Box>
+
 
         <TableContainer component={Paper} variant="outlined">
           <Table size="small">
@@ -791,7 +902,7 @@ const handleSuspend = async (
               </TableRow>
             </TableHead>
             <TableBody>
-{filteredBrokerRows.map((broker) => (
+{!brokerError && filteredBrokerRows.map((broker) => (
                   <TableRow key={broker.id}>
                     <TableCell>{broker.name}</TableCell>
                     <TableCell>{broker.phone}</TableCell>
@@ -819,6 +930,29 @@ const handleSuspend = async (
                     </TableCell>
                   </TableRow>
                 ))}
+                {brokerError ? (
+  <TableRow>
+    <TableCell colSpan={5} align="center">
+      <Alert severity="error" sx={{ mb: 1 }}>
+        {brokerError}
+      </Alert>
+
+      <Button
+        variant="outlined"
+        size="small"
+        onClick={() => setBrokerRetry((prev) => prev + 1)}
+      >
+        Retry
+      </Button>
+    </TableCell>
+  </TableRow>
+) : filteredBrokerRows.length === 0 ? (
+  <TableRow>
+    <TableCell colSpan={5} align="center">
+      No matching brokers found
+    </TableCell>
+  </TableRow>
+) : null}
             </TableBody>
           </Table>
         </TableContainer>
@@ -892,8 +1026,8 @@ const handleSuspend = async (
     )}
 
     <Box sx={{ mt: 2, display: "flex", flexDirection: "column", gap: 1 }}>
-      <Button 
-        variant="outlined" 
+      <Button
+        variant="outlined"
         onClick={() => handleEdit(selectedBroker.id, "BROKER")}
       >
         View Profile
@@ -915,7 +1049,7 @@ const handleSuspend = async (
 )}
 
     <Box sx={{ display: "flex", gap: 1, mt: 2 }}>
-      
+
       <Button
         variant="contained"
         color="success"
@@ -936,7 +1070,7 @@ const handleSuspend = async (
             ? "Approve"
             : "Awaiting Payment"}
       </Button>
-      
+
 {!["approved", "rejected"].includes(
   selectedBroker.status.toLowerCase().trim()
 ) && (

@@ -8,6 +8,7 @@ import SettingsIcon from "@mui/icons-material/Settings";
 import ShowChartIcon from "@mui/icons-material/ShowChart";
 import type { SidebarItem } from "../../types/sidebar";
 
+
 export const brokerSidebarItems: SidebarItem[] = [
   { label: "Dashboard", path: "/broker/dashboard", icon: <DashboardIcon sx={{ mr: 1.5 }} /> },
   { label: "Research Calls", path: "/broker/research-calls", icon: <FolderIcon sx={{ mr: 1.5 }} /> },
