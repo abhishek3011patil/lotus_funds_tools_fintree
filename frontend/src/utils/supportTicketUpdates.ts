@@ -3,9 +3,9 @@ export interface SupportTicketUpdate {
   ticketId: string;
   submittedAt: string;
   updatedAt: string;
+  adminReplyCount?: number;
 }
 
-// New key so old incorrect viewed timestamps do not affect detection
 const STORAGE_KEY = "support_ticket_last_viewed_v2";
 
 const getViewedRecords = (): Record<string, string> => {
@@ -21,8 +21,6 @@ const saveViewedRecords = (records: Record<string, string>): void => {
   window.dispatchEvent(new Event("support-ticket-updates-changed"));
 };
 
-// First time a ticket is fetched, use its submission time as the baseline.
-// This allows updates made before the first visit to be detected.
 export const initializeSupportTickets = (
   tickets: SupportTicketUpdate[]
 ): void => {
@@ -41,7 +39,6 @@ export const initializeSupportTickets = (
   }
 };
 
-// Get tickets updated after their last viewed timestamp
 export const getUnreadSupportTicketIds = (
   tickets: SupportTicketUpdate[]
 ): string[] => {
@@ -49,6 +46,12 @@ export const getUnreadSupportTicketIds = (
 
   return tickets
     .filter((ticket) => {
+      // Prefer the actual unread Admin reply count from the backend.
+      if (typeof ticket.adminReplyCount === "number") {
+        return ticket.adminReplyCount > 0;
+      }
+
+      // Fallback for older support pages.
       const updated = new Date(ticket.updatedAt).getTime();
       const submitted = new Date(ticket.submittedAt).getTime();
       const lastViewed = new Date(
@@ -66,12 +69,10 @@ export const getUnreadSupportTicketIds = (
     .map((ticket) => ticket.ticketId);
 };
 
-// Count unread tickets
 export const getUnreadSupportTicketCount = (
   tickets: SupportTicketUpdate[]
 ): number => getUnreadSupportTicketIds(tickets).length;
 
-// Mark selected tickets as viewed
 export const markSupportTicketsViewed = (
   tickets: SupportTicketUpdate[]
 ): void => {

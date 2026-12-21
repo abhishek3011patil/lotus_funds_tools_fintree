@@ -82,6 +82,7 @@ const Generator = lazy(() => import("../tools/morning-report/Generator"));
 
 // --- Lazy: Automation ---
 const EmployeeWorkspace = lazy(() => import("../components/layout_automation/WorkspacePage"));
+const EmployeeSupportHelpdesk = lazy(() => import("../components/layout_automation/EmployeeSupportHelpdesk"));
 const Afternoon = lazy(() => import("../pages_automation/Afternoon"));
 const Evening = lazy(() => import("../pages_automation/Evening"));
 const Morning = lazy(() => import("../pages_automation/Morning"));
@@ -369,6 +370,7 @@ const AppRoutes = () => {
           <Route path="Special" element={<Special />} />
           <Route path="Weekly" element={<Weekly />} />
           <Route path="ExcelTool" element={<ExceltoJSONTool />} />
+          <Route path="Support" element={<ProtectedRoute allowedRoles={["EMPLOYEE", "ADMIN", "SUPERADMIN"]}><EmployeeSupportHelpdesk /></ProtectedRoute>}/>
         </Route>
 
         {/* 4. Admin Layout — ADMIN ONLY */}

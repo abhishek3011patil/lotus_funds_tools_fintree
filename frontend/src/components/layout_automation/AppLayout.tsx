@@ -1,5 +1,5 @@
-import { useState } from "react";
-import { Box, Avatar, Button, Divider, Drawer, IconButton, List, ListItemButton, ListItemIcon, ListItemText, Stack, Typography } from "@mui/material";
+import { useState, useEffect, useCallback } from "react";
+import { Box, Avatar, Button, Divider, Drawer, IconButton, List, ListItemButton, ListItemIcon, ListItemText, Stack, Typography,  Badge, } from "@mui/material";
 import { Link, Outlet, useLocation, useNavigate } from "react-router-dom";
 import DashboardOutlined from "@mui/icons-material/DashboardOutlined";
 import WbSunnyOutlined from "@mui/icons-material/WbSunnyOutlined";
@@ -12,6 +12,11 @@ import LogoutRounded from "@mui/icons-material/LogoutRounded";
 import Header from "./Header";
 import api from "../../utils/axio";
 import { getLoginRoute } from "../../utils/authRedirect";
+import {
+  initializeSupportTickets,
+  getUnreadSupportTicketIds,
+} from "../../utils/supportTicketUpdates";
+import SupportAgentOutlined from "@mui/icons-material/SupportAgentOutlined";
 const items = [
   { label: "Overview", path: "/automation", icon: <DashboardOutlined /> },
   { label: "Morning", path: "/automation/Morning", icon: <WbSunnyOutlined /> },
@@ -19,11 +24,57 @@ const items = [
   { label: "Evening", path: "/automation/Evening", icon: <NightsStayOutlined /> },
   { label: "Weekly", path: "/automation/Weekly", icon: <CalendarViewWeekOutlined /> },
   { label: "Utilities", path: "/automation/Special", icon: <GridViewOutlined /> },
+  {label: "Support Requests",path: "/automation/Support",icon: <SupportAgentOutlined />},
 ];
 export default function AppLayout() {
   const [open, setOpen] = useState(false);
   const [loggingOut, setLoggingOut] = useState(false);
   const [logoutError, setLogoutError] = useState(false);
+  const [supportUnreadCount, setSupportUnreadCount] = useState(0);
+
+const refreshSupportUnreadCount = useCallback(async () => {
+  try {
+    const response = await api.get("/support/my-requests");
+
+    if (response.data.success) {
+      const fetchedTickets = response.data.data || [];
+
+      initializeSupportTickets(fetchedTickets);
+
+      const unreadIds = getUnreadSupportTicketIds(fetchedTickets);
+
+      setSupportUnreadCount(unreadIds.length);
+    }
+  } catch (error) {
+    console.error("Unable to fetch support notification count:", error);
+  }
+}, []);
+
+useEffect(() => {
+  void refreshSupportUnreadCount();
+
+  const intervalId = window.setInterval(() => {
+    void refreshSupportUnreadCount();
+  }, 10000);
+
+  const handleSupportUpdate = () => {
+    void refreshSupportUnreadCount();
+  };
+
+  window.addEventListener(
+    "support-ticket-updates-changed",
+    handleSupportUpdate
+  );
+
+  return () => {
+    window.clearInterval(intervalId);
+
+    window.removeEventListener(
+      "support-ticket-updates-changed",
+      handleSupportUpdate
+    );
+  };
+}, [refreshSupportUnreadCount]);
   const { pathname } = useLocation();
   const navigate = useNavigate();
   const username = localStorage.getItem("username") || "Team member";
@@ -46,7 +97,57 @@ export default function AppLayout() {
     <List component="nav" aria-label="Employee workspace" sx={{ px: 1.5 }}>
       {items.map(item => {
         const active = item.path === "/automation" ? pathname === item.path || pathname === item.path + "/" : pathname.toLowerCase().startsWith(item.path.toLowerCase()) || (item.label === "Utilities" && pathname === "/automation/ExcelTool");
-        return <ListItemButton key={item.path} component={Link} to={item.path} selected={active} aria-current={active ? "page" : undefined} onClick={() => setOpen(false)} sx={{ mb: 0.75, px: 1.5, minHeight: 46, borderRadius: 1.5, color: active ? "primary.main" : "text.secondary", "&.Mui-selected": { bgcolor: "primary.light", "&:hover": { bgcolor: "#DDE5FF" } } }}><ListItemIcon sx={{ minWidth: 36, color: "inherit", "& .MuiSvgIcon-root": { fontSize: 21 } }}>{item.icon}</ListItemIcon><ListItemText primary={item.label} primaryTypographyProps={{ fontSize: 14, fontWeight: active ? 750 : 550 }} /></ListItemButton>;
+       return (
+  <ListItemButton
+    key={item.path}
+    component={Link}
+    to={item.path}
+    selected={active}
+    aria-current={active ? "page" : undefined}
+    onClick={() => setOpen(false)}
+    sx={{
+      mb: 0.75,
+      px: 1.5,
+      minHeight: 46,
+      borderRadius: 1.5,
+      color: active ? "primary.main" : "text.secondary",
+      "&.Mui-selected": {
+        bgcolor: "primary.light",
+        "&:hover": { bgcolor: "#DDE5FF" },
+      },
+    }}
+  >
+    <ListItemIcon
+      sx={{
+        minWidth: 36,
+        color: "inherit",
+        "& .MuiSvgIcon-root": { fontSize: 21 },
+      }}
+    >
+      {item.label === "Support Requests" ? (
+        <Badge
+          badgeContent={supportUnreadCount}
+          color="error"
+          max={99}
+          invisible={supportUnreadCount === 0}
+          overlap="circular"
+        >
+          {item.icon}
+        </Badge>
+      ) : (
+        item.icon
+      )}
+    </ListItemIcon>
+
+    <ListItemText
+      primary={item.label}
+      primaryTypographyProps={{
+        fontSize: 14,
+        fontWeight: active ? 750 : 550,
+      }}
+    />
+  </ListItemButton>
+);
       })}
     </List>
     <Box sx={{ mx: 2.5, mt: 3, p: 2, borderRadius: 2, bgcolor: "#F7F8FC", border: "1px solid", borderColor: "divider" }}><Typography variant="body2" fontWeight={700}>Made for your workflow</Typography><Typography variant="caption" color="text.secondary" sx={{ display: "block", mt: 0.75 }}>Market insights. Consistent branding. Clear communication.</Typography></Box>
