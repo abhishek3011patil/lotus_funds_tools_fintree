@@ -14,6 +14,7 @@ import {
   getSupportRequestMessages,
   addSupportRequestMessage
 } from "../controllers/support.controller";
+import adminEmployeeRoutes from "./adminEmployee.routes";
 
 
 
@@ -104,5 +105,7 @@ router.post(
   addSupportRequestMessage
 );
 
+// ADMIN EMPLOYEE MANAGEMENT
+router.use("/employees", adminEmployeeRoutes);
 
 export default router;

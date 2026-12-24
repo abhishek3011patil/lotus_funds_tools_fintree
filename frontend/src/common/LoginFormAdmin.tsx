@@ -39,6 +39,7 @@ const LoginFormAdmin: React.FC = () => {
   const [loading, setLoading] = useState(false);
 
   const API_URL = import.meta.env.VITE_API_URL;
+  const requestedRole = "ADMIN"; 
 
   const getLoginErrorMessage = (err: unknown): string => {
   if (axios.isAxiosError<{ message?: string }>(err)) {
@@ -117,7 +118,7 @@ const res = await axios.post(
     loginId: formData.username,
     password: formData.password,
     otp: formData.otp,
-    requestedRole: "ADMIN",
+    requestedRole,
   }
 );
 
@@ -163,7 +164,9 @@ localStorage.setItem("role", role);
       const normalizedRole = normalizeRole(role);
       if (normalizedRole === "ADMIN") navigate(consumePostLoginPath("/admin", ["/admin", "/automation", "/morning-report-builder", "/morning-report-view", "/logo-theme", "/email-generator"]), { replace: true });
       else if (normalizedRole === "SUPERADMIN") navigate(consumePostLoginPath("/super-admin/dashboard", ["/super-admin", "/admin", "/automation", "/morning-report-builder", "/morning-report-view", "/logo-theme", "/email-generator"]), { replace: true });
-      else if (normalizedRole === "EMPLOYEE") navigate(consumePostLoginPath("/automation", ["/automation", "/morning-report-builder", "/morning-report-view", "/logo-theme", "/email-generator"]), { replace: true });
+      else if (normalizedRole === "EMPLOYEE") {
+  navigate("/employee", { replace: true });
+}
       else {
         setMessage("Please use the standard login page");
         localStorage.clear();

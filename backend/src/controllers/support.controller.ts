@@ -639,7 +639,29 @@ export const getMySupportRequests = async (
   res: Response
 ) => {
   try {
-    const userId = req.user?.id;
+    let userId = req.user?.id;
+
+if (req.user?.role?.toUpperCase() === "EMPLOYEE") {
+  const employeeRes = await pool.query(
+    `
+    SELECT id
+    FROM company_users
+    WHERE LOWER(username) = LOWER($1)
+      AND UPPER(role) = 'EMPLOYEE'
+    `,
+    [req.user.name]
+  );
+
+  if (employeeRes.rows.length === 0) {
+    return res.status(404).json({
+      success: false,
+      message: "Employee account not found",
+    });
+  }
+
+  userId = employeeRes.rows[0].id;
+}
+    const userRole = req.user?.role?.toUpperCase();
 
     if (!userId) {
       return res.status(401).json({

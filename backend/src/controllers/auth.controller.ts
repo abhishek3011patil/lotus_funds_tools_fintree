@@ -334,7 +334,6 @@ if (!allowedRequestedRoles.has(normalizedRequestedRole)) {
 }
 
 /* ================= ADMIN / COMPANY LOGIN ================= */
-
 if (
   normalizedRequestedRole === "ADMIN" ||
   normalizedRequestedRole === "SUPERADMIN" ||
@@ -354,7 +353,39 @@ if (
     [loginId]
   );
 
-  if (adminRes.rows.length === 0) {
+  if (adminRes.rows.length > 0) {
+    // Existing company accounts
+    user = adminRes.rows[0];
+  } else if (
+    normalizedRequestedRole === "ADMIN" ||
+    normalizedRequestedRole === "EMPLOYEE"
+  ) {
+    // Newly created employees are stored in the employees table
+    const employeeRes = await pool.query(
+      `
+        SELECT
+          id,
+          username,
+          status,
+          password_hash,
+          'EMPLOYEE' AS role
+        FROM employees
+        WHERE LOWER(username) = $1
+      `,
+      [loginId]
+    );
+
+    if (employeeRes.rows.length === 0) {
+      return res.status(404).json({
+        success: false,
+        code: "ACCOUNT_NOT_FOUND",
+        message:
+          "No Company account was found with the provided username. Please check your username and try again.",
+      });
+    }
+
+    user = employeeRes.rows[0];
+  } else {
     return res.status(404).json({
       success: false,
       code: "ACCOUNT_NOT_FOUND",
@@ -363,15 +394,13 @@ if (
     });
   }
 
-  user = adminRes.rows[0];
   if (String(user.status).toUpperCase() !== "ACTIVE") {
-    return res.status(403).json({ success: false, message: "This company account is unavailable." });
+    return res.status(403).json({
+      success: false,
+      message: "This company account is unavailable.",
+    });
   }
 
-  /* ================= WRONG COMPANY PORTAL ================= */
-
-  // The shared Company Portal sends ADMIN for all company accounts.
-  // Authorization and the token must retain the account's stored role.
   if (!["ADMIN", "SUPERADMIN", "EMPLOYEE"].includes(user.role)) {
     return res.status(403).json({
       success: false,
@@ -381,6 +410,7 @@ if (
     });
   }
 }
+
 
 /* ================= NORMAL USERS ================= */
 
@@ -464,6 +494,18 @@ else {
 }
     /* ================= PASSWORD CHECK ================= */
     const match = await bcrypt.compare(password, user.password_hash);
+
+console.log("EMPLOYEE LOGIN DEBUG:", {
+  loginId,
+  requestedRole: normalizedRequestedRole,
+  userId: user.id,
+  role: user.role,
+  hashExists: !!user.password_hash,
+  hashPrefix: user.password_hash?.substring(0, 7),
+  passwordType: typeof password,
+  passwordLength: typeof password === "string" ? password.length : null,
+  passwordMatched: match
+});
 
     if (!match) {
   return res.status(401).json({
@@ -586,13 +628,17 @@ if (
       { expiresIn: ["ADMIN", "SUPERADMIN", "EMPLOYEE"].includes(user.role) ? "8h" : "30d" }
     );
 
-   if (
+  
+if (
   user.role === "ADMIN" ||
   user.role === "SUPERADMIN" ||
   user.role === "EMPLOYEE"
 ) {
   await createAuditLog({
-    adminId: user.id,
+    adminId:
+      String(user.role).trim().toUpperCase() === "EMPLOYEE"
+        ? null
+        : user.id,
 
     adminName: user.username || user.email,
 
@@ -604,9 +650,9 @@ if (
 
     targetEntity: user.email || user.username,
 
-    targetType: "ADMIN",
+    targetType: user.role,
 
-    description: "Admin logged into system",
+    description: `${user.role} logged into system`,
 
     status: "SUCCESS",
 
@@ -619,8 +665,6 @@ if (
     newValue: null,
   });
 }
-
-
    return res.json({
   success: true,
   message: "Login successful. Welcome back!",
@@ -776,7 +820,10 @@ export const logout = async (
     ) {
 
       await createAuditLog({
-        adminId: req.user?.id,
+        adminId:
+  req.user?.role?.toUpperCase() === "EMPLOYEE"
+    ? null
+    : req.user?.id,
 
         adminName: req.user?.name,
 
@@ -827,35 +874,51 @@ export const getMe = async (req: AuthRequest, res: Response) => {
       return res.status(401).json({ message: "Unauthorized" });
     }
 
-    let user;
 
-    // 🔹 Check in company_users (admin)
-    const adminRes = await pool.query(
-      `SELECT username, id, role FROM company_users WHERE id = $1`,
+let user;
+
+// Check employees using their token role
+if (req.user.role === "EMPLOYEE") {
+  const employeeRes = await pool.query(
+  `
+      SELECT id, username, email, name, 'EMPLOYEE' AS role
+      FROM employees
+      WHERE id = $1
+    `,
+    [req.user.id]
+  );
+
+  if (employeeRes.rows.length > 0) {
+    user = employeeRes.rows[0];
+  }
+} else {
+  // Check existing company accounts
+  const adminRes = await pool.query(
+    `SELECT username, id, role FROM company_users WHERE id = $1`,
+    [req.user.id]
+  );
+
+  if (adminRes.rows.length > 0) {
+    user = adminRes.rows[0];
+  } else {
+    // Check existing normal users
+    const userRes = await pool.query(
+      `SELECT email, username, id, role FROM users WHERE id = $1`,
       [req.user.id]
     );
 
-    if (adminRes.rows.length > 0) {
-      user = adminRes.rows[0];
-    } else {
-      // 🔹 Check in users (RA / Broker)
-      const userRes = await pool.query(
-        `SELECT email, username, id, role FROM users WHERE id = $1`,
-        [req.user.id]
-      );
-
-      if (userRes.rows.length > 0) {
-        user = userRes.rows[0];
-      }
+    if (userRes.rows.length > 0) {
+      user = userRes.rows[0];
     }
-
-    if (!user) {
+  }
+} 
+   if (!user) {
       return res.status(404).json({ message: "User not found" });
     }
 
     return res.json({
       ...user,
-      username: user.email || user.username, // ✅ FORCE EMAIL
+      username: user.username || user.email, 
     });
 
   } catch (error) {

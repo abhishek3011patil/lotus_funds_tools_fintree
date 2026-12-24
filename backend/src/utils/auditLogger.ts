@@ -2,7 +2,7 @@ import { pool } from "../db";
 
 interface AuditLogParams {
   adminName?: string;
-  adminId?: string;
+  adminId?: string | null;
   adminRole?: string;
 
   action: string;

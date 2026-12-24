@@ -99,6 +99,7 @@ const AdminBillingReview = lazy(() => import("../pages_admin/AdminBillingReview"
 const AdminNotification = lazy(() => import("../pages_admin/Admin common/AdminNotification"));
 const AdminSettings = lazy(() => import("../pages_admin/AdminSettings"));
 const AdminSupportRequests = lazy(() => import("../pages_admin/AdminSupportRequests"));
+const EmployeeManagement = lazy(() => import("../pages_admin/EmployeeManagement"));
 
 
 // --- Lazy: Client Section Pages ---
@@ -353,6 +354,17 @@ const AppRoutes = () => {
         />
 
         {/* 3. Automation Layout — EMPLOYEE / ADMIN */}
+        {/* Employee Dashboard */}
+<Route
+  path="/employee"
+  element={
+    <ProtectedRoute allowedRoles={["EMPLOYEE"]}>
+      <AutomationLayout />
+    </ProtectedRoute>
+  }
+>
+  <Route index element={<EmployeeWorkspace />} />
+</Route>
         <Route
           path="/automation"
           element={
@@ -403,6 +415,15 @@ const AppRoutes = () => {
   element={
     <ProtectedRoute allowedRoles={["ADMIN", "SUPERADMIN"]}>
       <AdminSupportRequests />
+    </ProtectedRoute>
+  }
+/>
+
+<Route
+  path="employees"
+  element={
+    <ProtectedRoute allowedRoles={["ADMIN", "SUPERADMIN"]}>
+      <EmployeeManagement />
     </ProtectedRoute>
   }
 />
