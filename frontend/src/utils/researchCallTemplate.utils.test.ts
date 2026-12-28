@@ -81,14 +81,14 @@ describe("research-call template utilities", () => {
     ).toBe(false);
   });
 
-  it("creates a broker layout with locked dynamic RA and disclaimer blocks", () => {
+  it("creates a broker layout with locked RA attribution and an optional disclaimer", () => {
     const template = createDefaultCallTemplate("NEW_CALL", "BROKER");
 
     expect(isValidCallTemplate(template, "NEW_CALL", "BROKER")).toBe(true);
     expect(template.blocks).toEqual(
       expect.arrayContaining([
         expect.objectContaining({ fieldKey: "dynamicRaName", locked: true, enabled: true }),
-        expect.objectContaining({ fieldKey: "brokerDisclaimer", locked: true, enabled: true }),
+        expect.objectContaining({ fieldKey: "brokerDisclaimer", locked: false, enabled: true }),
       ])
     );
     expect(isValidCallTemplate(template, "NEW_CALL", "RA")).toBe(false);
@@ -217,6 +217,7 @@ describe("research-call template utilities", () => {
   it("renders normalized custom plain text", () => {
     const template: CallTemplate = {
       ...createDefaultCallTemplate(),
+      standardLayout: false,
       blocks: [
         ...createDefaultCallTemplate().blocks,
         {
@@ -271,7 +272,7 @@ describe("research-call template utilities", () => {
 
   it("uses safe placeholders and omits missing optional targets", () => {
     const message = formatResearchCallMessage(
-      createDefaultCallTemplate(),
+      { ...createDefaultCallTemplate(), standardLayout: false },
       {
         ...callData,
         instrument: undefined,
