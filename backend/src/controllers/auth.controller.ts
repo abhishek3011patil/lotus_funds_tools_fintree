@@ -494,19 +494,6 @@ else {
 }
     /* ================= PASSWORD CHECK ================= */
     const match = await bcrypt.compare(password, user.password_hash);
-
-console.log("EMPLOYEE LOGIN DEBUG:", {
-  loginId,
-  requestedRole: normalizedRequestedRole,
-  userId: user.id,
-  role: user.role,
-  hashExists: !!user.password_hash,
-  hashPrefix: user.password_hash?.substring(0, 7),
-  passwordType: typeof password,
-  passwordLength: typeof password === "string" ? password.length : null,
-  passwordMatched: match
-});
-
     if (!match) {
   return res.status(401).json({
     success: false,

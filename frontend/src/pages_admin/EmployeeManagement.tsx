@@ -529,33 +529,61 @@ employee.status === 'Active' ? 'Banned' : 'Active';
 setConfirmAction({ employee, targetStatus });
 };
 
-const executeStatusChange = (): void => {
-if (!confirmAction) return;
-const { employee, targetStatus } = confirmAction;
 
-setEmployees((prev) =>
-  prev.map((item) =>
-    item.id === employee.id ? { ...item, status: targetStatus } : item
-  )
-);
+const executeStatusChange = async (): Promise<void> => {
+  if (!confirmAction) return;
 
-if (targetStatus === 'Banned') {
-  showToast(
-    `${employee.name} has been banned`,
-    'Portal access is revoked until the account is set to Active.',
-    'error'
-  );
-} else {
-  showToast(
-    `${employee.name} is now Active`,
-    'Employee can now sign in and perform assigned actions.',
-    'success'
-  );
-}
-setConfirmAction(null);
+  const { employee, targetStatus } = confirmAction;
 
+  try {
+    // Save the status in the database first
+    const response = await axios.patch(
+      `${API_URL}/admin/employees/${employee.dbId}/status`,
+      { status: targetStatus },
+      { headers: getHeaders() }
+    );
 
+    const updatedEmployee = response.data.employee;
+
+    // Update the UI only after the database update succeeds
+    setEmployees((prev) =>
+      prev.map((item) =>
+        item.dbId === employee.dbId
+          ? { ...item, status: updatedEmployee.status }
+          : item
+      )
+    );
+
+    // Close confirmation dialog
+    setConfirmAction(null);
+
+    if (updatedEmployee.status === 'Banned') {
+      showToast(
+        `${employee.name} has been banned`,
+        'Portal access is revoked until the account is set to Active.',
+        'error'
+      );
+    } else {
+      showToast(
+        `${employee.name} is now Active`,
+        'Employee can now sign in and perform assigned actions.',
+        'success'
+      );
+    }
+  } catch (error: any) {
+    console.error(
+      'Update employee status error:',
+      error.response?.data || error
+    );
+
+    showToast(
+      'Unable to update employee status',
+      error.response?.data?.message || 'Please try again.',
+      'error'
+    );
+  }
 };
+
 
 return (
 <Box

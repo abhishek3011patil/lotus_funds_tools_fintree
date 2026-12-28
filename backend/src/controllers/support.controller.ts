@@ -8,37 +8,77 @@ import type { AuthRequest } from "../middlewares/auth.middleware";
 // --------------------------------------------------
 
 
-const getActorDetails = async (userId: string) => {
-  // First check company_users (Admin / Superadmin / Employee)
-  const adminResult = await pool.query(
-    `SELECT id, username, role
-     FROM company_users
-     WHERE id = $1`,
+const isIntegerId = (id: unknown): boolean => {
+  return /^\d+$/.test(String(id));
+};
+
+const getActorDetails = async (userId: string, userRole?: string) => {
+  const normalizedRole = String(userRole || "").trim().toUpperCase();
+
+  // New employees: employees table, INTEGER ID
+  if (normalizedRole === "EMPLOYEE" && isIntegerId(userId)) {
+    const employeeResult = await pool.query(
+      `
+      SELECT id, name, username
+      FROM employees
+      WHERE id = $1
+      `,
+      [Number(userId)]
+    );
+
+    if (employeeResult.rows.length > 0) {
+      const employee = employeeResult.rows[0];
+
+      return {
+        id: employee.id,
+        name: employee.name || employee.username,
+        role: "EMPLOYEE",
+        senderType: "EMPLOYEE",
+        isAdmin: false,
+        employeeId: employee.id,
+        companyUserId: null,
+      };
+    }
+
+    return null;
+  }
+
+  // Existing Admin / Superadmin / company employee accounts
+  const companyResult = await pool.query(
+    `
+    SELECT id, username, role
+    FROM company_users
+    WHERE id = $1
+    `,
     [userId]
   );
 
-  if (adminResult.rows.length > 0) {
-  const admin = adminResult.rows[0];
-  const role = String(admin.role).trim().toUpperCase();
+  if (companyResult.rows.length > 0) {
+    const companyUser = companyResult.rows[0];
+    const role = String(companyUser.role).trim().toUpperCase();
 
-  return {
-    id: admin.id,
-    name: admin.username,
-    role,
-    senderType: ["ADMIN", "SUPERADMIN"].includes(role)
-      ? "ADMIN"
-      : role === "EMPLOYEE"
-      ? "EMPLOYEE"
-      : null,
-    isAdmin: ["ADMIN", "SUPERADMIN"].includes(role),
-  };
-}
+    return {
+      id: companyUser.id,
+      name: companyUser.username,
+      role,
+      senderType: ["ADMIN", "SUPERADMIN"].includes(role)
+        ? "ADMIN"
+        : role === "EMPLOYEE"
+        ? "EMPLOYEE"
+        : null,
+      isAdmin: ["ADMIN", "SUPERADMIN"].includes(role),
+      employeeId: null,
+      companyUserId: companyUser.id,
+    };
+  }
 
-  // Otherwise check users (Client / RA / Broker)
+  // Client / RA / Broker accounts
   const result = await pool.query(
-    `SELECT id, name, role
-     FROM users
-     WHERE id = $1`,
+    `
+    SELECT id, name, role
+    FROM users
+    WHERE id = $1
+    `,
     [userId]
   );
 
@@ -60,17 +100,18 @@ const getActorDetails = async (userId: string) => {
     role,
     senderType: roleMap[role] || null,
     isAdmin: false,
+    employeeId: null,
+    companyUserId: null,
   };
 };
-
-
 
 const supportRequestSelect = `
   id,
   '#' || LPAD(id::text, 5, '0') AS "ticketId",
   user_type AS "userType",
   sender_name AS "senderName",
-  user_id AS "userId",
+ user_id AS "userId",
+employee_id AS "employeeId",
   complaint,
   category,
   description,
@@ -487,7 +528,6 @@ export const createSupportRequest = async (
 
     const { complaint, category, description, priority } = req.body;
 
-    // Validate required fields
     if (
       typeof complaint !== "string" ||
       !complaint.trim() ||
@@ -502,43 +542,59 @@ export const createSupportRequest = async (
       });
     }
 
-    // Validate priority
     const selectedPriority = String(priority || "MEDIUM")
       .trim()
       .toUpperCase();
 
-    const validPriorities = ["HIGH", "MEDIUM", "LOW"];
-
-    if (!validPriorities.includes(selectedPriority)) {
+    if (!["HIGH", "MEDIUM", "LOW"].includes(selectedPriority)) {
       return res.status(400).json({
         success: false,
         message: "Invalid priority",
       });
     }
 
+    const role = String(req.user?.role || "").trim().toUpperCase();
+
     let user: any = null;
-    let userType: string | undefined;
+    let userType: string | null = null;
+    let employeeId: number | null = null;
+    let companyUserId: string | null = null;
 
-    // First check company_users (Employee)
-    const employeeResult = await pool.query(
-      `
-      SELECT id, username AS name, role
-      FROM company_users
-      WHERE id = $1
-      `,
-      [userId]
-    );
+    if (role === "EMPLOYEE" && isIntegerId(userId)) {
+      // New employee account
+      const employeeResult = await pool.query(
+        `
+        SELECT id, name, username
+        FROM employees
+        WHERE id = $1
+        `,
+        [Number(userId)]
+      );
 
-    if (employeeResult.rows.length > 0) {
-      const employee = employeeResult.rows[0];
-      const role = String(employee.role).trim().toUpperCase();
-
-      if (role === "EMPLOYEE") {
-        user = employee;
+      if (employeeResult.rows.length > 0) {
+        user = employeeResult.rows[0];
         userType = "EMPLOYEE";
+        employeeId = user.id;
+      }
+    } else if (role === "EMPLOYEE") {
+      // Legacy employee account stored in company_users
+      const companyResult = await pool.query(
+        `
+        SELECT id, username AS name, role
+        FROM company_users
+        WHERE id = $1
+          AND UPPER(role) = 'EMPLOYEE'
+        `,
+        [userId]
+      );
+
+      if (companyResult.rows.length > 0) {
+        user = companyResult.rows[0];
+        userType = "EMPLOYEE";
+        companyUserId = user.id;
       }
     } else {
-      // Otherwise check users (RA, Broker, Client)
+      // RA, Broker and Client
       const userResult = await pool.query(
         `
         SELECT id, name, role
@@ -550,7 +606,9 @@ export const createSupportRequest = async (
 
       if (userResult.rows.length > 0) {
         const normalUser = userResult.rows[0];
-        const role = String(normalUser.role).trim().toUpperCase();
+        const normalRole = String(normalUser.role)
+          .trim()
+          .toUpperCase();
 
         const roleMap: Record<string, string> = {
           RESEARCH_ANALYST: "RA",
@@ -559,7 +617,7 @@ export const createSupportRequest = async (
           CLIENT: "CLIENT",
         };
 
-        userType = roleMap[role];
+        userType = roleMap[normalRole] || null;
 
         if (userType) {
           user = normalUser;
@@ -567,7 +625,6 @@ export const createSupportRequest = async (
       }
     }
 
-    // Check whether the user is allowed to submit a support request
     if (!user || !userType) {
       return res.status(403).json({
         success: false,
@@ -575,18 +632,17 @@ export const createSupportRequest = async (
       });
     }
 
-    // Attachment details
     const attachmentName = req.file?.originalname || null;
 
     const attachmentUrl = req.file
       ? `/uploads/${req.file.filename}`
       : null;
 
-    // Create support request
     const result = await pool.query(
       `
       INSERT INTO support_requests (
         user_id,
+        employee_id,
         user_type,
         sender_name,
         complaint,
@@ -596,14 +652,17 @@ export const createSupportRequest = async (
         attachment_name,
         attachment_url
       )
-      VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
+      VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
       RETURNING
         ${supportRequestSelect}
       `,
       [
-        user.id,
+        employeeId !== null || companyUserId !== null
+          ? companyUserId
+          : user.id,
+        employeeId,
         userType,
-        user.name,
+        user.name || user.username,
         complaint.trim(),
         category.trim(),
         description.trim(),
@@ -632,36 +691,13 @@ export const createSupportRequest = async (
 // --------------------------------------------------
 // GET MY SUPPORT REQUESTS - RA, BROKER, CLIENT
 // --------------------------------------------------
-
-
 export const getMySupportRequests = async (
   req: AuthRequest,
   res: Response
 ) => {
   try {
-    let userId = req.user?.id;
-
-if (req.user?.role?.toUpperCase() === "EMPLOYEE") {
-  const employeeRes = await pool.query(
-    `
-    SELECT id
-    FROM company_users
-    WHERE LOWER(username) = LOWER($1)
-      AND UPPER(role) = 'EMPLOYEE'
-    `,
-    [req.user.name]
-  );
-
-  if (employeeRes.rows.length === 0) {
-    return res.status(404).json({
-      success: false,
-      message: "Employee account not found",
-    });
-  }
-
-  userId = employeeRes.rows[0].id;
-}
-    const userRole = req.user?.role?.toUpperCase();
+    const userId = req.user?.id;
+    const userRole = String(req.user?.role || "").trim().toUpperCase();
 
     if (!userId) {
       return res.status(401).json({
@@ -670,45 +706,83 @@ if (req.user?.role?.toUpperCase() === "EMPLOYEE") {
       });
     }
 
-    const result = await pool.query(
-      `
-      SELECT
-        ${supportRequestSelect},
+    let result;
 
-        -- Latest unread Admin reply
-        (
-          SELECT m.message
-          FROM support_request_messages m
-          WHERE m.support_request_id = support_requests.id
-            AND UPPER(m.sender_type) = 'ADMIN'
-            AND m.created_at > COALESCE(
-              support_requests.admin_reply_viewed_at,
-              '-infinity'::timestamp
-            )
-          ORDER BY m.created_at DESC, m.id DESC
-          LIMIT 1
-        ) AS "latestAdminNote",
+    if (userRole === "EMPLOYEE" && isIntegerId(userId)) {
+      // New employee: search by integer employee_id
+      result = await pool.query(
+        `
+        SELECT
+          ${supportRequestSelect},
 
-        -- Count of unread Admin replies
-        (
-          SELECT COUNT(*)::int
-          FROM support_request_messages m
-          WHERE m.support_request_id = support_requests.id
-            AND UPPER(m.sender_type) = 'ADMIN'
-            AND m.created_at > COALESCE(
-              support_requests.admin_reply_viewed_at,
-              '-infinity'::timestamp
-            )
-        ) AS "adminReplyCount"
+          (
+            SELECT m.message
+            FROM support_request_messages m
+            WHERE m.support_request_id = support_requests.id
+              AND UPPER(m.sender_type) = 'ADMIN'
+              AND m.created_at > COALESCE(
+                support_requests.admin_reply_viewed_at,
+                '-infinity'::timestamp
+              )
+            ORDER BY m.created_at DESC, m.id DESC
+            LIMIT 1
+          ) AS "latestAdminNote",
 
-      FROM support_requests
+          (
+            SELECT COUNT(*)::int
+            FROM support_request_messages m
+            WHERE m.support_request_id = support_requests.id
+              AND UPPER(m.sender_type) = 'ADMIN'
+              AND m.created_at > COALESCE(
+                support_requests.admin_reply_viewed_at,
+                '-infinity'::timestamp
+              )
+          ) AS "adminReplyCount"
 
-      WHERE user_id = $1
+        FROM support_requests
+        WHERE employee_id = $1
+        ORDER BY created_at DESC
+        `,
+        [Number(userId)]
+      );
+    } else {
+      // Existing UUID-based users and legacy company employees
+      result = await pool.query(
+        `
+        SELECT
+          ${supportRequestSelect},
 
-      ORDER BY created_at DESC
-      `,
-      [userId]
-    );
+          (
+            SELECT m.message
+            FROM support_request_messages m
+            WHERE m.support_request_id = support_requests.id
+              AND UPPER(m.sender_type) = 'ADMIN'
+              AND m.created_at > COALESCE(
+                support_requests.admin_reply_viewed_at,
+                '-infinity'::timestamp
+              )
+            ORDER BY m.created_at DESC, m.id DESC
+            LIMIT 1
+          ) AS "latestAdminNote",
+
+          (
+            SELECT COUNT(*)::int
+            FROM support_request_messages m
+            WHERE m.support_request_id = support_requests.id
+              AND UPPER(m.sender_type) = 'ADMIN'
+              AND m.created_at > COALESCE(
+                support_requests.admin_reply_viewed_at,
+                '-infinity'::timestamp
+              )
+          ) AS "adminReplyCount"
+
+        FROM support_requests
+        WHERE user_id = $1
+        ORDER BY created_at DESC
+        `,
+        [userId]
+      );
+    }
 
     return res.status(200).json({
       success: true,
@@ -725,20 +799,17 @@ if (req.user?.role?.toUpperCase() === "EMPLOYEE") {
   }
 };
 
-
-
 // --------------------------------------------------
 // GET SUPPORT REQUEST CONVERSATION
 // ADMIN, RA, BROKER, CLIENT
 // --------------------------------------------------
-
 export const getSupportRequestMessages = async (
   req: AuthRequest,
   res: Response
 ) => {
   try {
     const userId = req.user?.id;
-    console.log("Logged-in user ID:", userId);
+    const userRole = String(req.user?.role || "").trim().toUpperCase();
     const id = Number(req.params.id);
 
     if (!userId) {
@@ -755,7 +826,7 @@ export const getSupportRequestMessages = async (
       });
     }
 
-    const actor = await getActorDetails(userId);
+    const actor = await getActorDetails(userId, userRole);
 
     if (!actor) {
       return res.status(404).json({
@@ -773,7 +844,7 @@ export const getSupportRequestMessages = async (
 
     const ticketResult = await pool.query(
       `
-      SELECT id, user_id
+      SELECT id, user_id, employee_id
       FROM support_requests
       WHERE id = $1
       `,
@@ -789,30 +860,68 @@ export const getSupportRequestMessages = async (
 
     const ticket = ticketResult.rows[0];
 
-    if (
-      !actor.isAdmin &&
-      String(ticket.user_id) !== String(userId)
-    ) {
-      return res.status(403).json({
-        success: false,
-        message: "You are not allowed to view this conversation",
-      });
-    }
-
     if (!actor.isAdmin) {
-      await pool.query(
-        `UPDATE support_requests
-         SET admin_reply_viewed_at = (
-           SELECT MAX(created_at) FROM support_request_messages
-           WHERE support_request_id = $1 AND UPPER(sender_type) = 'ADMIN'
-         )
-         WHERE id = $1 AND user_id = $2
-           AND EXISTS (
-             SELECT 1 FROM support_request_messages
-             WHERE support_request_id = $1 AND UPPER(sender_type) = 'ADMIN'
-           )`,
-        [id, userId]
-      );
+      let isOwner = false;
+
+      if (actor.employeeId !== null) {
+        isOwner =
+          Number(ticket.employee_id) === Number(actor.employeeId);
+      } else {
+        isOwner =
+          String(ticket.user_id) === String(userId);
+      }
+
+      if (!isOwner) {
+        return res.status(403).json({
+          success: false,
+          message: "You are not allowed to view this conversation",
+        });
+      }
+
+      // Mark Admin replies as viewed
+      if (actor.employeeId !== null) {
+        await pool.query(
+          `
+          UPDATE support_requests
+          SET admin_reply_viewed_at = (
+            SELECT MAX(created_at)
+            FROM support_request_messages
+            WHERE support_request_id = $1
+              AND UPPER(sender_type) = 'ADMIN'
+          )
+          WHERE id = $1
+            AND employee_id = $2
+            AND EXISTS (
+              SELECT 1
+              FROM support_request_messages
+              WHERE support_request_id = $1
+                AND UPPER(sender_type) = 'ADMIN'
+            )
+          `,
+          [id, actor.employeeId]
+        );
+      } else {
+        await pool.query(
+          `
+          UPDATE support_requests
+          SET admin_reply_viewed_at = (
+            SELECT MAX(created_at)
+            FROM support_request_messages
+            WHERE support_request_id = $1
+              AND UPPER(sender_type) = 'ADMIN'
+          )
+          WHERE id = $1
+            AND user_id = $2
+            AND EXISTS (
+              SELECT 1
+              FROM support_request_messages
+              WHERE support_request_id = $1
+                AND UPPER(sender_type) = 'ADMIN'
+            )
+          `,
+          [id, userId]
+        );
+      }
     }
 
     const result = await pool.query(
@@ -821,6 +930,8 @@ export const getSupportRequestMessages = async (
         id,
         support_request_id AS "supportRequestId",
         sender_user_id AS "senderUserId",
+        sender_company_user_id AS "senderCompanyUserId",
+        sender_employee_id AS "senderEmployeeId",
         sender_type AS "senderType",
         sender_name AS "senderName",
         message,
@@ -851,15 +962,13 @@ export const getSupportRequestMessages = async (
 // ADD SUPPORT REQUEST REPLY
 // ADMIN, RA, BROKER, CLIENT
 // --------------------------------------------------
-
-
-
 export const addSupportRequestMessage = async (
   req: AuthRequest,
   res: Response
 ) => {
   try {
     const userId = req.user?.id;
+    const userRole = String(req.user?.role || "").trim().toUpperCase();
     const id = Number(req.params.id);
     const { message } = req.body;
 
@@ -888,7 +997,7 @@ export const addSupportRequestMessage = async (
       });
     }
 
-    const actor = await getActorDetails(userId);
+    const actor = await getActorDetails(userId, userRole);
 
     if (!actor) {
       return res.status(404).json({
@@ -906,7 +1015,7 @@ export const addSupportRequestMessage = async (
 
     const ticketResult = await pool.query(
       `
-      SELECT id, user_id, status
+      SELECT id, user_id, employee_id, status
       FROM support_requests
       WHERE id = $1
       `,
@@ -922,90 +1031,137 @@ export const addSupportRequestMessage = async (
 
     const ticket = ticketResult.rows[0];
 
-    if (
-      !actor.isAdmin &&
-      String(ticket.user_id) !== String(userId)
-    ) {
-      return res.status(403).json({
-        success: false,
-        message: "You are not allowed to reply to this support request",
-      });
+    // Check ticket ownership
+    if (!actor.isAdmin) {
+      let isOwner = false;
+
+      if (actor.employeeId !== null) {
+        isOwner =
+          Number(ticket.employee_id) === Number(actor.employeeId);
+      } else {
+        isOwner =
+          String(ticket.user_id) === String(userId);
+      }
+
+      if (!isOwner) {
+        return res.status(403).json({
+          success: false,
+          message: "You are not allowed to reply to this support request",
+        });
+      }
     }
 
-    if (["RESOLVED", "CLOSED"].includes(ticket.status)) {
+    if (["RESOLVED", "CLOSED"].includes(
+      String(ticket.status).trim().toUpperCase()
+    )) {
       return res.status(400).json({
         success: false,
         message: "Replies are not allowed on resolved or closed tickets",
       });
     }
 
-    // Admin, Superadmin and Employee IDs belong to company_users.
-    const isCompanyUser = [
-      "ADMIN",
-      "SUPERADMIN",
-      "EMPLOYEE",
-    ].includes(String(actor.role).trim().toUpperCase());
+    let result;
 
-    // Insert message using the correct user ID column.
-    const result = isCompanyUser
-      ? await pool.query(
-          `
-          INSERT INTO support_request_messages (
-            support_request_id,
-            sender_user_id,
-            sender_company_user_id,
-            sender_type,
-            sender_name,
-            message
-          )
-          VALUES ($1, NULL, $2, $3, $4, $5)
-          RETURNING
-            id,
-            support_request_id AS "supportRequestId",
-            sender_user_id AS "senderUserId",
-            sender_company_user_id AS "senderCompanyUserId",
-            sender_type AS "senderType",
-            sender_name AS "senderName",
-            message,
-            created_at AS "createdAt"
-          `,
-          [
-            id,
-            actor.id,
-            actor.senderType,
-            actor.name,
-            message.trim(),
-          ]
+    // New employee: integer ID
+    if (actor.employeeId !== null) {
+      result = await pool.query(
+        `
+        INSERT INTO support_request_messages (
+          support_request_id,
+          sender_user_id,
+          sender_company_user_id,
+          sender_employee_id,
+          sender_type,
+          sender_name,
+          message
         )
-      : await pool.query(
-          `
-          INSERT INTO support_request_messages (
-            support_request_id,
-            sender_user_id,
-            sender_company_user_id,
-            sender_type,
-            sender_name,
-            message
-          )
-          VALUES ($1, $2, NULL, $3, $4, $5)
-          RETURNING
-            id,
-            support_request_id AS "supportRequestId",
-            sender_user_id AS "senderUserId",
-            sender_company_user_id AS "senderCompanyUserId",
-            sender_type AS "senderType",
-            sender_name AS "senderName",
-            message,
-            created_at AS "createdAt"
-          `,
-          [
-            id,
-            actor.id,
-            actor.senderType,
-            actor.name,
-            message.trim(),
-          ]
-        );
+        VALUES ($1, NULL, NULL, $2, $3, $4, $5)
+        RETURNING
+          id,
+          support_request_id AS "supportRequestId",
+          sender_user_id AS "senderUserId",
+          sender_company_user_id AS "senderCompanyUserId",
+          sender_employee_id AS "senderEmployeeId",
+          sender_type AS "senderType",
+          sender_name AS "senderName",
+          message,
+          created_at AS "createdAt"
+        `,
+        [
+          id,
+          actor.employeeId,
+          actor.senderType,
+          actor.name,
+          message.trim(),
+        ]
+      );
+    } else if (actor.companyUserId !== null) {
+      // Admin / Superadmin / legacy company employee: UUID
+      result = await pool.query(
+        `
+        INSERT INTO support_request_messages (
+          support_request_id,
+          sender_user_id,
+          sender_company_user_id,
+          sender_employee_id,
+          sender_type,
+          sender_name,
+          message
+        )
+        VALUES ($1, NULL, $2, NULL, $3, $4, $5)
+        RETURNING
+          id,
+          support_request_id AS "supportRequestId",
+          sender_user_id AS "senderUserId",
+          sender_company_user_id AS "senderCompanyUserId",
+          sender_employee_id AS "senderEmployeeId",
+          sender_type AS "senderType",
+          sender_name AS "senderName",
+          message,
+          created_at AS "createdAt"
+        `,
+        [
+          id,
+          actor.companyUserId,
+          actor.senderType,
+          actor.name,
+          message.trim(),
+        ]
+      );
+    } else {
+      // Client / RA / Broker: UUID
+      result = await pool.query(
+        `
+        INSERT INTO support_request_messages (
+          support_request_id,
+          sender_user_id,
+          sender_company_user_id,
+          sender_employee_id,
+          sender_type,
+          sender_name,
+          message
+        )
+        VALUES ($1, $2, NULL, NULL, $3, $4, $5)
+        RETURNING
+          id,
+          support_request_id AS "supportRequestId",
+          sender_user_id AS "senderUserId",
+          sender_company_user_id AS "senderCompanyUserId",
+          sender_employee_id AS "senderEmployeeId",
+          sender_type AS "senderType",
+          sender_name AS "senderName",
+          message,
+          created_at AS "createdAt"
+        `,
+        [
+          id,
+          actor.id,
+          actor.senderType,
+          actor.name,
+          message.trim(),
+        ]
+      );
+    }
 
     await pool.query(
       `
@@ -1030,8 +1186,6 @@ export const addSupportRequestMessage = async (
     });
   }
 };
-
-
 // --------------------------------------------------
 // GET NEW SUPPORT REQUEST COUNT - ADMIN
 // --------------------------------------------------
