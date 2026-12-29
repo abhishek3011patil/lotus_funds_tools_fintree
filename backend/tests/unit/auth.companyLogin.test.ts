@@ -18,7 +18,7 @@ vi.mock("../../src/services/superAdminMfa.service", () => ({
   matchAuthenticatorCode: mocks.matchCode,
 }));
 
-import { login } from "../../src/controllers/auth.controller";
+import { getMe, login } from "../../src/controllers/auth.controller";
 
 const request = (otp = "") => ({
   body: { loginId: "company-user", password: "test-password", requestedRole: "ADMIN", otp },
@@ -114,5 +114,16 @@ describe("shared company login portal", () => {
     await login(request(), res);
     expect(res.status).toHaveBeenCalledWith(401);
     expect(mocks.query).toHaveBeenCalledTimes(1);
+  });
+
+  it.each([
+    ["42", "employees"],
+    ["6b9165e7-455c-4123-a535-9c7a3d888c67", "company_users"],
+  ])("loads employee profile %s from %s", async (id, table) => {
+    mocks.query.mockResolvedValueOnce({ rows: [{ id, username: "employee", role: "EMPLOYEE" }] });
+    const res = response();
+    await getMe({ user: { id, role: "EMPLOYEE" } } as never, res);
+    expect(mocks.query.mock.calls[0][0]).toContain(`FROM ${table}`);
+    expect(res.json).toHaveBeenCalledWith(expect.objectContaining({ username: "employee" }));
   });
 });

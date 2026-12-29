@@ -56,17 +56,45 @@ export const authenticate = async (
            return res.status(401).json({ message: "Complete authentication before continuing" });
        }
 
-       if (["ADMIN", "SUPERADMIN", "SUPER_ADMIN", "EMPLOYEE"].includes(decoded.role?.toUpperCase())) {
-           const company = await pool.query(
-               "SELECT role, status FROM company_users WHERE id = $1",
-               [decoded.id]
-           );
-           const current = company.rows[0];
-           if (!current || String(current.status).toUpperCase() !== "ACTIVE") {
-               return res.status(401).json({ message: "Account is unavailable" });
-           }
-           decoded.role = current.role;
-       }
+     const normalizedRole = decoded.role?.toUpperCase();
+
+if (normalizedRole === "EMPLOYEE" && /^\d+$/.test(String(decoded.id))) {
+    // Newly managed employees have integer IDs. Existing company employees
+    // retain UUIDs and must continue to authenticate through company_users.
+    const employee = await pool.query(
+        `SELECT id, status FROM employees WHERE id = $1`,
+        [decoded.id]
+    );
+
+    const current = employee.rows[0];
+
+    if (!current || String(current.status).toUpperCase() !== "ACTIVE") {
+        return res.status(401).json({
+            message: "Employee account is unavailable",
+        });
+    }
+
+    decoded.role = "EMPLOYEE";
+
+} else if (
+    ["ADMIN", "SUPERADMIN", "SUPER_ADMIN", "EMPLOYEE"].includes(normalizedRole)
+) {
+    // Admin and Super Admin IDs are UUIDs.
+    const company = await pool.query(
+        `SELECT role, status FROM company_users WHERE id = $1`,
+        [decoded.id]
+    );
+
+    const current = company.rows[0];
+
+    if (!current || String(current.status).toUpperCase() !== "ACTIVE") {
+        return res.status(401).json({
+            message: "Account is unavailable",
+        });
+    }
+
+    decoded.role = current.role;
+}
        if (decoded.role === "SUPERADMIN" &&
            (decoded.purpose !== "session" || (isSuperAdminMfaEnabled() && decoded.mfaVerified !== true))) {
            return res.status(401).json({ message: "Super Admin authentication is required" });

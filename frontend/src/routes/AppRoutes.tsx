@@ -82,6 +82,7 @@ const Generator = lazy(() => import("../tools/morning-report/Generator"));
 
 // --- Lazy: Automation ---
 const EmployeeWorkspace = lazy(() => import("../components/layout_automation/WorkspacePage"));
+const EmployeeSupportHelpdesk = lazy(() => import("../components/layout_automation/EmployeeSupportHelpdesk"));
 const Afternoon = lazy(() => import("../pages_automation/Afternoon"));
 const Evening = lazy(() => import("../pages_automation/Evening"));
 const Morning = lazy(() => import("../pages_automation/Morning"));
@@ -98,6 +99,7 @@ const AdminBillingReview = lazy(() => import("../pages_admin/AdminBillingReview"
 const AdminNotification = lazy(() => import("../pages_admin/Admin common/AdminNotification"));
 const AdminSettings = lazy(() => import("../pages_admin/AdminSettings"));
 const AdminSupportRequests = lazy(() => import("../pages_admin/AdminSupportRequests"));
+const EmployeeManagement = lazy(() => import("../pages_admin/EmployeeManagement"));
 
 
 // --- Lazy: Client Section Pages ---
@@ -352,6 +354,17 @@ const AppRoutes = () => {
         />
 
         {/* 3. Automation Layout — EMPLOYEE / ADMIN */}
+        {/* Employee Dashboard */}
+<Route
+  path="/employee"
+  element={
+    <ProtectedRoute allowedRoles={["EMPLOYEE"]}>
+      <AutomationLayout />
+    </ProtectedRoute>
+  }
+>
+  <Route index element={<EmployeeWorkspace />} />
+</Route>
         <Route
           path="/automation"
           element={
@@ -369,6 +382,7 @@ const AppRoutes = () => {
           <Route path="Special" element={<Special />} />
           <Route path="Weekly" element={<Weekly />} />
           <Route path="ExcelTool" element={<ExceltoJSONTool />} />
+          <Route path="Support" element={<ProtectedRoute allowedRoles={["EMPLOYEE", "ADMIN", "SUPERADMIN"]}><EmployeeSupportHelpdesk /></ProtectedRoute>}/>
         </Route>
 
         {/* 4. Admin Layout — ADMIN ONLY */}
@@ -401,6 +415,15 @@ const AppRoutes = () => {
   element={
     <ProtectedRoute allowedRoles={["ADMIN", "SUPERADMIN"]}>
       <AdminSupportRequests />
+    </ProtectedRoute>
+  }
+/>
+
+<Route
+  path="employees"
+  element={
+    <ProtectedRoute allowedRoles={["ADMIN", "SUPERADMIN"]}>
+      <EmployeeManagement />
     </ProtectedRoute>
   }
 />

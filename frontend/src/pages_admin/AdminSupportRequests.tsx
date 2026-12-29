@@ -650,6 +650,7 @@ const handleSave = async () => {
   // Export filtered records
 
 // Export filtered records to Excel
+
 const handleExport = () => {
   const headers = [
     "Ticket ID",
@@ -658,6 +659,8 @@ const handleExport = () => {
     "Complaint",
     "Category",
     "Description",
+    "Assigned To",
+    "Due Date",
     "Priority",
     "Status",
     "Submitted At",
@@ -670,18 +673,18 @@ const handleExport = () => {
     request.complaint,
     request.category || "",
     request.description,
+    request.assignedTo || "Unassigned",
+    request.dueDate || "Not Set",
     request.priority,
     request.status,
     request.submittedAt,
   ]);
 
-  // Create Excel worksheet
   const worksheet = XLSX.utils.aoa_to_sheet([
     headers,
     ...rows,
   ]);
 
-  // Set column widths
   worksheet["!cols"] = [
     { wch: 15 },
     { wch: 15 },
@@ -689,12 +692,13 @@ const handleExport = () => {
     { wch: 30 },
     { wch: 20 },
     { wch: 40 },
+    { wch: 22 },
+    { wch: 18 },
     { wch: 15 },
     { wch: 18 },
     { wch: 22 },
   ];
 
-  // Create workbook
   const workbook = XLSX.utils.book_new();
 
   XLSX.utils.book_append_sheet(
@@ -703,14 +707,11 @@ const handleExport = () => {
     "Support Requests"
   );
 
-  // Download Excel file
   XLSX.writeFile(
     workbook,
     "Tarkashh_Support_Requests.xlsx"
   );
 };
-
-
   const resetFilters = () => {
     setUserTypeFilter("ALL");
     setPriorityFilter("ALL");

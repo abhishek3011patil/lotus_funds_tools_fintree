@@ -30,3 +30,23 @@ describe("Super Admin session protection", () => {
     if (!allowed) expect(res.status).toHaveBeenCalledWith(401);
   });
 });
+
+describe("employee session protection", () => {
+  it.each([
+    ["42", "employees"],
+    ["6b9165e7-455c-4123-a535-9c7a3d888c67", "company_users"],
+  ])("keeps employee account %s tied to %s", async (id, table) => {
+    mocks.verify.mockReturnValue({ id, role: "EMPLOYEE", purpose: "session" });
+    mocks.query.mockResolvedValue({ rows: [{ role: "EMPLOYEE", status: "ACTIVE" }] });
+    const req = { headers: { authorization: "Bearer test" } } as AuthRequest;
+    const res = { status: vi.fn(), json: vi.fn() };
+    res.status.mockReturnValue(res);
+    const next = vi.fn();
+
+    await authenticate(req, res as unknown as Response, next as NextFunction);
+
+    expect(next).toHaveBeenCalledOnce();
+    expect(mocks.query.mock.calls[0][0]).toContain(`FROM ${table}`);
+    expect(req.user?.role).toBe("EMPLOYEE");
+  });
+});

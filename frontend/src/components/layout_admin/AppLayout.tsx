@@ -14,6 +14,7 @@ import Badge from "@mui/material/Badge";
 import PhoneInTalkIcon from "@mui/icons-material/PhoneInTalk";
 import SupportAgentIcon from "@mui/icons-material/SupportAgent";
 import PaymentsIcon from "@mui/icons-material/Payments";
+import Groups2Icon from "@mui/icons-material/Groups2";
 import { apiUrl } from "../../utils/apiUrl";
 
 const automationSidebarItems: SidebarItem[] = [
@@ -59,6 +60,11 @@ const automationSidebarItems: SidebarItem[] = [
   label: "Support Requests",
   path: "/admin/support-requests",
   icon: <SupportAgentIcon sx={{ mr: 1.5 }} />,
+},
+{
+  label: "Employee Management",
+  path: "/admin/employees",
+  icon: <Groups2Icon sx={{ mr: 1.5 }} />,
 },
   {
     label: "Settings",

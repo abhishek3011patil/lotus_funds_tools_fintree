@@ -87,11 +87,20 @@ router.get(
 );
 
 // ✅ STATUS ROUTE
+// STATUS ROUTE
 router.get(
   "/status",
   authenticate,
   async (req: AuthRequest, res: Response): Promise<void> => {
     try {
+      // Employees do not use the users table for Telegram sessions.
+      if (req.user?.role?.toUpperCase() === "EMPLOYEE") {
+        res.json({
+          connected: false,
+        });
+        return;
+      }
+
       const userId = req.user?.id;
 
       const result = await pool.query(
@@ -108,9 +117,8 @@ router.get(
       res.json({
         connected: !!user?.telegram_session,
       });
-
     } catch (err) {
-      console.error(err);
+      console.error("Telegram Status Error:", err);
 
       res.status(500).json({
         connected: false,
